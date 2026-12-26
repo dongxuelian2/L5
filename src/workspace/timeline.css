@@ -1,0 +1,132 @@
+.ws-timeline, .ws-signal-plots, .ws-plot {
+  min-width: 0;
+  max-width: 100%;
+  overflow-anchor: none;
+  font-variant-numeric: tabular-nums;
+}
+.ws-time-header {
+  position: sticky;
+  top: var(--timeline-top, 0);
+  z-index: 3;
+  color: #415064;
+  background: #f6f8fa;
+  border-block: 1px solid #d8dee5;
+}
+.ws-time-tools, .ws-time-buttons, .ws-plot figcaption, .ws-track-values, .ws-track-values > span {
+  display: flex;
+  align-items: center;
+}
+.ws-time-tools {
+  min-height: 30px;
+  padding: 2px 6px 2px 10px;
+  gap: 6px;
+  font-size: 11px;
+  border-bottom: 1px solid #e1e6ec;
+}
+.ws-time-hint, .ws-time-value, .ws-track-title {
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ws-time-hint { color: #536276; }
+.ws-time-value { color: #115dac; font-weight: 600; }
+.ws-time-buttons { gap: 1px; margin-left: auto; }
+.ws-time-tools > button[aria-label="Clear pin"], .ws-time-buttons button[type] {
+  display: grid;
+  place-content: center;
+  background: transparent;
+  color: #24374d;
+  box-shadow: none;
+  padding: 0;
+  min-width: 25px;
+  width: auto;
+  height: 23px;
+  min-height: 0;
+  border: 0;
+  border-radius: 4px;
+  font: 500 17px/1 system-ui, sans-serif;
+}
+.ws-time-buttons button[type]:nth-child(3) { margin-left: 5px; }
+.ws-time-buttons button[type]:last-child { min-width: 32px; font-size: 11px; font-weight: 600; }
+.ws-time-tools > button[aria-label="Clear pin"]:hover, .ws-time-buttons button[type]:hover:enabled { background: #e0e7ef; }
+.ws-time-buttons button[type]:disabled { opacity: .32; }
+.ws-plot {
+  container-type: inline-size;
+  margin: 8px 0;
+  background: white;
+  color: #233448;
+  border-bottom: 1px solid #e0e5eb;
+}
+.ws-timeline .ws-plot { margin: 0; }
+.ws-plot figcaption {
+  height: 25px;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 13px 0 9px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.ws-plot figcaption i {
+  display: inline-block;
+  width: 14px;
+  border-top: 2px solid;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.ws-track-values, .ws-count {
+  color: #47576a;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.ws-track-values { max-width: 60%; overflow: auto hidden; scrollbar-width: thin; gap: 12px; }
+.ws-track-values > span { white-space: nowrap; }
+.ws-count { color: #657386; }
+.ws-ruler, .ws-track { display: block; width: 100%; user-select: none; }
+.ws-ruler { height: 23px; }
+.ws-track { cursor: crosshair; touch-action: pan-y; }
+.ws-track:focus:not(:focus-visible) { outline: 0; }
+.ws-track:focus-visible { outline: 2px solid #0865ce; outline-offset: -2px; }
+.ws-ruler text, .ws-track text {
+  font: 10px/1 "IBM Plex Mono", ui-monospace, monospace;
+  fill: #536276;
+}
+.ws-track .ws-time-marker text, .ws-track .ws-threshold text {
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  font: 500 10.5px/1 system-ui, sans-serif;
+}
+.ws-track .ws-threshold text { fill: #994f11; }
+.ws-plot-placeholder {
+  height: var(--track-height, 112px);
+  display: grid;
+  place-items: center;
+  padding: 10px;
+  color: #536276;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 620px) {
+  .ws-time-tools { flex-wrap: wrap; gap: 2px; }
+  .ws-time-hint:has(+ .ws-time-value) { display: none; }
+  .ws-track-values { max-width: 55%; gap: 6px; }
+}
+@container (max-width: 540px) {
+  .ws-plot[data-overlays] figcaption {
+    align-items: flex-start;
+    justify-content: center;
+    flex-direction: column;
+    gap: 1px;
+    height: 42px;
+  }
+  .ws-plot[data-overlays] .ws-track-title,
+  .ws-plot[data-overlays] .ws-track-values {
+    max-width: 100%;
+  }
+  .ws-plot[data-overlays] .ws-track-values { gap: 8px; }
+  .ws-plot[data-overlays] .ws-track-values i { margin-right: 4px; }
+}

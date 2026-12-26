@@ -21,8 +21,29 @@ export type ExternalRun = { kind: string; id: string; sourceDoi: string; sourceU
 export type TrainingReference = { datasetId: string; range: [number, number]; signalMapping?: Record<string, string> };
 export type TrainingConfig = { fit: TrainingReference; calibration: TrainingReference };
 export type TestDatasetPlan = { datasetId: string; analysisRange: [number, number]; labelSetId?: string; signalMapping?: Record<string, string> };
-export type Metadata = { processIdentity?: { name: string }; processRun?: { plant: string; role: string; type: string; studyId: string; operationId?: string }; estimation?: {runId:string; createdAt:string; source:Record<string,unknown>; request:Record<string,unknown>}; acquisition?: { sessionId: string; endpoint: string; start: string; end: string }; resilience?: ResilienceSource; recovery?: { studyId: string; strategy: string; modelId: string; modelVersion: string; status: string; disturbance: string; scope: string }; prognosticBenchmark?: { indicator: PrognosticConfig["indicator"]; load_signal: string; events: MaintenanceEvent[]; operating_periods?: [number, number][]; end_status: PrognosticConfig["endStatus"]; cutoff?: number; horizon?: number }; external?: ExternalRun; rowCount: number; columns: Signal[]; sourceColumns: string[]; ignoredColumns: string[]; missingCount: number; time: TimeAxis; notes: string[]; suggestedRanges?: Ranges; filename?: string; model?: { id: string; simulationId: string; capabilities: string[]; version?: string; name?: string; scenarioId?: string | null; scenarioVersion?: number | null; config?: Record<string, unknown>; groundTruth?: unknown; control?: {experimentId:string;controller:string;protocol:unknown;settings:unknown;solver:unknown;metrics:unknown} }; quality?: DataQuality; clock?: DatasetClock; transformation?: TransformationLineage };
+export type Metadata = { processIdentity?: { name: string }; processRun?: { plant: string; role: string; type: string; studyId: string; operationId?: string; onsetSeconds?: number | null; interventionSeconds?: number | null }; estimation?: {runId:string; createdAt:string; source:Record<string,unknown>; request:Record<string,unknown>}; acquisition?: { sessionId: string; endpoint: string; start: string; end: string }; resilience?: ResilienceSource; recovery?: { studyId: string; strategy: string; modelId: string; modelVersion: string; status: string; disturbance: string; scope: string }; prognosticBenchmark?: { indicator: PrognosticConfig["indicator"]; load_signal: string; events: MaintenanceEvent[]; operating_periods?: [number, number][]; end_status: PrognosticConfig["endStatus"]; cutoff?: number; horizon?: number }; external?: ExternalRun; rowCount: number; columns: Signal[]; sourceColumns: string[]; ignoredColumns: string[]; missingCount: number; time: TimeAxis; notes: string[]; suggestedRanges?: Ranges; filename?: string; model?: { id: string; simulationId: string; capabilities: string[]; version?: string; name?: string; scenarioId?: string | null; scenarioVersion?: number | null; config?: Record<string, unknown>; groundTruth?: unknown; control?: {experimentId:string;controller:string;protocol:unknown;settings:unknown;solver:unknown;metrics:unknown} }; quality?: DataQuality; clock?: DatasetClock; transformation?: TransformationLineage };
 export type Dataset = { id: string; workspace_id: string; name: string; metadata: Metadata; created_at: string };
+
+export function suggestedWindows({ metadata }: Dataset): Ranges & { fitFraction: number } {
+  const { time, rowCount, processRun, suggestedRanges } = metadata;
+  const span = time.end - time.start;
+  const step = time.typicalInterval || time.sampleInterval || span / Math.max(1, rowCount - 1);
+  const onset = processRun?.onsetSeconds;
+  // Plant evaluation labels include the onset tick in normal operation. A matched
+  // control action can change a command on the intervention tick itself.
+  const lastNormal = onset == null ? undefined : Math.min(onset, (processRun?.interventionSeconds ?? Infinity) - step);
+  const split = lastNormal !== undefined && lastNormal >= time.start && lastNormal + step <= time.end
+    ? lastNormal : time.start + span * .3;
+  const ranges: Ranges = suggestedRanges ?? {
+    baselineRange: [time.start, split], analysisRange: [Math.min(split + step, time.end), time.end],
+  };
+  const [start, end] = ranges.baselineRange;
+  const samples = step > 0 ? Math.round((end - start) / step) + 1 : 0;
+  const simulated = processRun || metadata.model || metadata.resilience;
+  // Both partitions require at least 30 observations.
+  return { ...ranges, fitFraction: simulated && samples >= 60 && samples < 100 ? .5 : .7 };
+}
+
 export type Series = { times: number[]; values: Record<string, (number | null)[]>; segmentIds?: Record<string, number[]>; sourceRows: number; displayRows: number };
 export type Config = Ranges & { regimeRunId?: string; training?: TrainingConfig; signalMapping?: Record<string, string>; datasetId: string; signals: string[]; algorithm: string; alpha: number; variance: number; name?: string; smoothing?: number; reference?: number; window?: number; lags?: number; rate?: number; guard?: number; maxShift?: number; fitFraction?: number; minCoverage?: number; persistence?: number; requiredSignals?: string[]; observationPolicy?: "measured" | "processed"; stress?: { missingFraction?: number; noise?: number; offset?: number; seed?: number; missingSignals?: string[] } };
 export type Contribution = { signal: string; value: number };

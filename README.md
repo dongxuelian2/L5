@@ -22,9 +22,11 @@ On Windows, create the environment with `py -3.12 -m venv .venv`. The remaining 
 
 1. Open **Plants and runs**. The default scenario is the Tennessee Eastman reactor cooling-water inlet step. For the reactor cascade, select **Cascaded stirred-tank reactors** and keep **Warm feed to Reactor 1**.
 2. Select **Run investigation**. Operating measurements appear as the simulation runs. Compare the equipment responses on a common clock, then review the alarm, diagnosis, and matched intervention.
-3. Select **Export investigation report** to download standalone HTML. **Investigation findings** links to the saved analysis, experiment, incident, and operating-limit assessment. Reopen a result from **Saved runs**.
+3. Click a plot to inspect both trajectories at the same time. Select **Export report** to download standalone HTML. **Investigation findings** links to the saved analysis, experiment, incident, and operating-limit assessment. Reopen a result from **Saved runs**.
 
-To work with your own measurements, open **Datasets** and import a CSV or TSV. The [motor cooling example](examples/data-foundation/README.md) provides three sources for practicing time alignment and resampling.
+For recorded measurements, select **Start with CSV or TSV** on the home screen. Choose a file, select **Import and configure analysis**, check the proposed windows, then select **Run analysis and save**.
+
+To explore a recording immediately, choose **Open in new workspace** under **Motor cooling**. The [motor cooling example](examples/data-foundation/README.md) includes a third source for practicing time alignment and resampling.
 
 ## Results and evidence
 

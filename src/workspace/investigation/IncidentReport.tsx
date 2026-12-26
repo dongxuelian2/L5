@@ -29,7 +29,8 @@ export function IncidentReport({ incident }: { incident: Incident }) {
     <div className="ws-section-heading"><div><h2>Professional investigation report</h2><p className="ws-muted">Save your edits before generating the report.</p></div><button className="ws-primary" disabled={busy} onClick={() => void generate()}>{busy ? "Generating report…" : html ? "Regenerate report" : "Generate report"}</button></div>
     {error && <p role="alert" className="ws-error">{errorMessage(error)}</p>}
     <div className="ws-inline incident-actions">
-      <button disabled={!html || busy} onClick={() => download(html, "html", "text/html;charset=utf-8")}>Export offline HTML</button>
+      {html ? <button disabled={busy} onClick={() => download(html, "html", "text/html;charset=utf-8")}>Export offline HTML</button>
+        : <a className="ws-outlined" href={url + "?download=1"} download>Export offline HTML</a>}
       <button disabled={!html || !ready || busy} onClick={() => { frame.current?.contentWindow?.focus(); frame.current?.contentWindow?.print(); }}>Print / Save PDF</button>
       <button onClick={() => download(JSON.stringify(incident, null, 2), "json", "application/json")}>Export incident JSON</button>
       {html && <a className="ws-link" href={url} target="_blank" rel="noreferrer">Open report separately ↗</a>}

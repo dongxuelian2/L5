@@ -1,5 +1,5 @@
 import { t as tr } from "../../lib/text";
-import { Plot } from "../Charts";
+import { Plot, Timeline } from "../Charts";
 import { number, type RuntimeRun } from "../types";
 import type { ModelForecast } from "./modelTypes";
 
@@ -7,13 +7,19 @@ export function isModelForecast(value: unknown): value is ModelForecast {
   return Boolean(value && typeof value === "object" && "format" in value && value.format === "model-forecast-v1");
 }
 
-export function ModelForecastView({ forecast }: { forecast: ModelForecast }) {
+export function ModelForecastView({ forecast, runId }: { forecast: ModelForecast; runId: string }) {
   const paths = [forecast.baseline, ...forecast.branches];
-  const colors = ["#e9927d", "#b5ed9a", "#8cbadd", "#e2bc75", "#bca1de"];
+  const colors = ["#c03f37", "#0865ce", "#00877d", "#b3540e", "#8452c8"];
+  const axis = { kind: "numeric" as const, column: "t", origin: null, start: paths[0].times[0], end: forecast.horizon };
   return <div className="model-forecast"><p className="ws-notice">{tr(forecast.mode)}{" "}model · observed through{" "}{forecast.observedThrough}s · action at{" "}{forecast.at}s · horizon{" "}{forecast.horizon}s</p>
     <div className="ws-table-scroll"><table><thead><tr><th>Branch</th>{forecast.metricDefinitions.map(m => <th key={m.key}>{tr(m.label)} ({tr(m.unit)})</th>)}</tr></thead><tbody>{paths.map((p,i) => <tr key={i}><th>{tr(p.action) || "No intervention"}</th>{forecast.metricDefinitions.map(m => <td key={m.key}>{number(p.metrics[m.key])}</td>)}</tr>)}</tbody></table></div>
     <p className="ws-muted">{paths.map((p,i) => <span key={i} style={{ color: colors[i] }}>{i ? " · " : ""}{tr(p.action) || "Baseline"}</span>)}</p>
-    {forecast.signalDefinitions.map(s => <Plot key={s.key} title={`${tr(s.label || s.tag)} (${s.unit})`} times={paths[0].times} values={paths[0].values[s.key]} color={colors[0]} selectedTime={forecast.at} axis={{ kind:"numeric",column:"t",origin:null,start:0,end:forecast.horizon }} overlays={paths.slice(1).map((p,i) => ({ times:p.times,values:p.values[s.key],title:tr(p.action) || "Branch",color:colors[i+1] }))} />)}
+    <Timeline axis={axis} start={axis.start} end={axis.end} storageKey={`forecast.${runId}`}>
+      {forecast.signalDefinitions.map(s => <Plot key={s.key} title={`${tr(s.label || s.tag)} (${s.unit})`}
+        times={paths[0].times} values={paths[0].values[s.key]} color={colors[0]} axis={axis}
+        markers={[{ time: forecast.at, label: "Action", annotation: true }]}
+        overlays={paths.slice(1).map((p, i) => ({ times: p.times, values: p.values[s.key], title: tr(p.action) || "Branch", color: colors[i + 1] }))} />)}
+    </Timeline>
     <p className="ws-muted">{tr(forecast.uncertainty)}</p></div>;
 }
 

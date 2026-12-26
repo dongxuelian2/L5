@@ -1,9 +1,10 @@
 import { errorMessage, t as tr, type Message } from "../../lib/text";
 import { useEffect, useRef, useState } from "react";
 import { analysisPath, api, go, message } from "../api";
-import { Plot } from "../Charts";
-import { dateLabel, number, signalLabel, timeLabel, type CatalogSignal, type Dataset } from "../types";
+import { Plot, Timeline } from "../Charts";
+import { dateLabel, number, signalLabel, type CatalogSignal, type Dataset } from "../types";
 import type { DerivedSignal, EngineeringUnit, Transformation, TransformationConfig, TransformPreview, TransformSource } from "./transformationTypes";
+import { recall } from "../Navigation";
 import "./transformations.css";
 
 const blank = (): TransformationConfig => ({ version: 1, sources: [], derived: [], grid: { mode: "intersection", intervalSeconds: 1 } });
@@ -20,13 +21,14 @@ export function TransformationWorkspace({ workspaceId, datasets, definitionId, i
   const [loading, setLoading] = useState(true), [previewing, setPreviewing] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(""), [previewError, setPreviewError] = useState(""), [status, setStatus] = useState<Message | null>(null);
   const [search, setSearch] = useState(""), [nonce, setNonce] = useState(0);
   const restored = useRef("");
+  const [picker, setPicker] = useState(!initialSignalIds);
   const prefix = `/workspaces/${workspaceId}`;
   function sourceFor(signal: CatalogSignal, index: number): TransformSource {
     return { signalId: signal.id, key: `s_${index + 1}`, displayName: signal.displayName || signal.name, unit: signal.unit || "",
       resampling: "linear", maxGapSeconds: Math.max((signal.time.typicalInterval || 1) * 5, .000001), duplicatePolicy: "error", missing: { method: "keep" } };
   }
   function restore(definition: Transformation) {
-    setConfig(definition.config); setName(definition.name); setSaved(definition); setGenerated(null); setStatus(["Opened revision {0}", {0: definition.revision}]); setError("");
+    setPicker(false); setConfig(definition.config); setName(definition.name); setSaved(definition); setGenerated(null); setStatus(["Opened revision {0}", {0: definition.revision}]); setError("");
   }
   useEffect(() => {
     const controller = new AbortController();
@@ -43,24 +45,32 @@ export function TransformationWorkspace({ workspaceId, datasets, definitionId, i
     if (definitionId && definitionId !== "new") {
       const definition = definitions.find(d => d.id === definitionId);
       if (definition) restore(definition); else setError("Saved transformation was not found in this workspace.");
-    } else if (initialSignalIds) {
-      const selected = initialSignalIds.split(",").map(id => catalog.find(s => s.id === id)).filter((s): s is CatalogSignal => !!s);
-      setConfig({ ...blank(), sources: selected.map(sourceFor) }); setSaved(null);
+    } else {
+      const previous = recall<{ selection?: { signalIds: string[] } }>(`signals.${workspaceId}`, {});
+      const ids = initialSignalIds?.split(",") ?? previous.selection?.signalIds ?? [];
+      const chosen = ids.map(id => catalog.find(s => s.id === id)).filter((s): s is CatalogSignal => !!s);
+      const defaults = catalog.filter(s => s.datasetId === datasets[0]?.id && s.quality.validCount).slice(0, 2);
+      const selected = chosen.length || definitionId ? chosen : defaults;
+      const next = blank();
+      next.sources = selected.map(sourceFor);
+      if (next.sources.length) next.grid.intervalSeconds = Math.max(.000001, Math.min(...selected.map(s => s.time.typicalInterval || 1)));
+      setConfig(next); setSaved(null); setGenerated(null); setName("Aligned process data"); setStatus(null);
+      setPicker(!initialSignalIds);
     }
   }, [loading, definitionId, initialSignalIds, definitions, catalog]);
   const configKey = JSON.stringify(config);
   useEffect(() => {
-    setPreview(null); setPreviewError("");
-    if (!config.sources.length) { setPreviewing(false); return; }
+    setPreviewError("");
+    if (!config.sources.length) { setPreview(null); setPreviewing(false); return; }
     const controller = new AbortController(); setPreviewing(true);
     const timer = setTimeout(() => {
       api<TransformPreview>(`${prefix}/transformations/preview`, { config: JSON.parse(configKey) }, "POST", controller.signal)
         .then(data => { if (!controller.signal.aborted) setPreview(data); })
         .catch(e => { if (!controller.signal.aborted) setPreviewError(message(e)); })
         .finally(() => { if (!controller.signal.aborted) setPreviewing(false); });
-    }, 450);
+    }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [workspaceId, configKey, nonce]);
+  }, [workspaceId, configKey, nonce, catalog]);
   function edit(next: TransformationConfig) { setConfig(next); setStatus(null); setGenerated(null); }
   function changeSource(index: number, change: Partial<TransformSource>) { edit({ ...config, sources: config.sources.map((source, i) => i === index ? { ...source, ...change } : source) }); }
   function changeDerived(index: number, change: Partial<DerivedSignal>) { edit({ ...config, derived: config.derived.map((output, i) => i === index ? { ...output, ...change } : output) }); }
@@ -84,7 +94,7 @@ export function TransformationWorkspace({ workspaceId, datasets, definitionId, i
       const definition = await persist();
       if (execute) {
         const dataset = await api<Dataset>(`/transformations/${definition.id}/execute`, { name: tr("{0} · revision {1}", {0: name, 1: definition.revision}) });
-        setGenerated(dataset); onGenerated(dataset); setStatus(["Generated {0} samples. Previous datasets and analyses remain available.", {0: number(dataset.metadata.rowCount)}]);
+        setGenerated(dataset); onGenerated(dataset); setStatus(["Generated {0} samples", {0: number(dataset.metadata.rowCount)}]);
       } else setStatus(["Configuration saved · revision {0}", {0: definition.revision}]);
     } catch (e) { setError(message(e)); } finally { setBusy(false); }
   }
@@ -94,34 +104,70 @@ export function TransformationWorkspace({ workspaceId, datasets, definitionId, i
   const ends = config.sources.map((source, i) => { const signal = selectedSignals[i]; return signal ? signal.time.end + (source.clock || signal.clock).offset : 0; });
   const base = starts.length ? Math.min(...starts) : 0;
   const currentExecutions = datasets.filter(d => d.metadata.transformation?.definitionId === saved?.id && d.metadata.transformation);
-  return <>
-    <div className="ws-page-title"><div><div className="ws-kicker">DATA / TRANSFORMATIONS</div><h1>Transformation Workspace<span className="ws-accent">.</span></h1><p>Align measurements, calculate variables and save a traceable dataset.</p></div></div>
-    {error && <p className="ws-error" role="alert">{errorMessage(error)}</p>}{loading && <p role="status">Loading signals and saved transformations…</p>}
-    <fieldset className="transform-editor" disabled={busy || loading}>
-      <section className="ws-panel"><div className="ws-form-grid">
-        <label>Saved transformation<select value={saved?.id || ""} onChange={e => { const d = definitions.find(t => t.id === e.target.value); if (d) { restore(d); go(`workspaces/${workspaceId}/transformations/${d.id}`); } else { edit(blank()); setSaved(null); setName("Aligned process data"); go(`workspaces/${workspaceId}/transformations/new`); } }}><option value="">New configuration</option>{definitions.map(d => <option key={d.id} value={d.id}>{d.name}{" "}· revision{" "}{d.revision}</option>)}</select></label>
-        <label>Transformation name<input value={name} maxLength={160} onChange={e => { setName(e.target.value); setStatus(null); }} /></label>
-      </div>{saved && <p className="ws-muted">Revision{" "}{saved.revision}{" "}· saved{" "}{dateLabel(saved.updated_at)}{" "}· each execution creates a separate dataset.</p>}</section>
-      <section className="ws-panel"><h2>1. Select source signals</h2><label>Find signals<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder={"Name, dataset or unit"} /></label>
-        <div className="transform-catalog">{catalog.filter(s => `${s.datasetName} ${s.name} ${s.displayName} ${s.unit}`.toLowerCase().includes(search.toLowerCase())).map(signal => <label key={signal.id} className="transform-source-choice"><input type="checkbox" checked={config.sources.some(s => s.signalId === signal.id)} onChange={() => toggle(signal)} /><span><strong>{signalLabel(signal)}</strong><small>{signal.datasetName} · {signal.clock.axisId === "utc" ? "UTC" : signal.clock.label}</small></span></label>)}</div>
-        {!catalog.length && <p className="ws-notice">Import CSV data or save a process simulation to choose source signals.</p>}
-      </section>
-      {config.sources.length > 0 && <>
-        <section className="ws-panel"><h2>2. Choose the target time grid</h2><p className={axisIds.length > 1 ? "ws-error" : "ws-muted"}>Source clock:{" "}{axisIds.join(" / ")}{axisIds.length > 1 && " · Save a time reference to connect these sources before transformation."} <a className="ws-link" href={`#${prefix}/signals`}>Edit time relationships ↗</a></p>
-          <p className="ws-muted">Time inputs are seconds from{" "}{axisIds[0] === "utc" ? new Date(base * 1000).toISOString() : tr("{0} s on the source axis", {0: number(base)})}. Output sample zero is the start of the selected grid.</p>
-          <div className="ws-form-grid ws-three"><label>Coverage<select value={config.grid.mode} onChange={e => edit({ ...config, grid: { ...config.grid, mode: e.target.value as TransformationConfig["grid"]["mode"], start: Math.max(...starts), end: Math.min(...ends) } })}><option value="intersection">Common coverage</option><option value="union">All source coverage · preserve holes</option><option value="custom">Custom interval</option></select></label>
+  const blocked = busy || !preview || previewing || !!previewError || !name.trim() || axisIds.length !== 1;
+  const clocks = `#${prefix}/explorer/${config.sources.map(s => s.signalId).join(",")}?clocks=1`;
+  const candidates = catalog.filter(s => `${s.datasetName} ${s.name} ${s.displayName} ${s.unit}`.toLowerCase().includes(search.toLowerCase()));
+  if (loading) return <p role="status">Opening transformations…</p>;
+  if (!catalog.length) return <>{error && <p className="ws-error" role="alert">{errorMessage(error)}</p>}
+    <p className="ws-notice"><a className="ws-link" href={`#${prefix}/datasets`}>Import a CSV or TSV</a> or{" "}
+      <a className="ws-link" href={`#${prefix}/simulations`}>save a simulation</a> to align measurements and calculate signals.</p></>;
+  return <div className="transform-editor">
+    <div className="transform-actions">
+      <select aria-label="Saved transformation" disabled={busy} value={saved?.id || ""} onChange={e => {
+        const d = definitions.find(t => t.id === e.target.value);
+        if (d) restore(d); else { edit(blank()); setSaved(null); setName("Aligned process data"); setPicker(true); }
+        go(`workspaces/${workspaceId}/transformations/${d?.id || "new"}`);
+      }}><option value="">New configuration</option>{definitions.map(d => <option key={d.id} value={d.id}>{d.name} · revision {d.revision}</option>)}</select>
+      <input aria-label="Transformation name" disabled={busy} value={name} maxLength={160} onChange={e => { setName(e.target.value); setStatus(null); }} />
+      <button disabled={blocked} onClick={() => void save(false)}>Save configuration</button>
+      <button className="ws-primary" disabled={blocked} onClick={() => void save(true)}>{busy ? "Saving…" : "Generate new dataset"}</button>
+    </div>
+    {error && <p className="ws-error" role="alert">{errorMessage(error)}</p>}
+    {status && !generated && <p className="ws-muted" role="status">{tr(...status)}</p>}
+    {generated && <section className="transform-output">
+      <div className="ws-inline">
+        <strong>{generated.name}</strong>
+        <span role="status">{status && tr(...status)}</span>
+        <a className="ws-link" href={`#${prefix}/datasets/${generated.id}`}>Open dataset and provenance</a>
+        <a className="ws-link" href={`#${prefix}/explorer/${generated.metadata.columns.map(c => c.id).join(",")}?dataset=${generated.id}`}>Explore signals</a>
+        <a className="ws-link" href={`#${prefix}/experiments/new/${generated.id}`}>Create experiment</a>
+        <a className="ws-primary" href={`#/${analysisPath(workspaceId, generated.id, generated.metadata.columns.map(c => c.name))}`}>Analyze generated dataset</a>
+      </div>
+      <TransformationLineage dataset={generated} />
+    </section>}
+    <div className="transform-layout">
+      <fieldset className="transform-inspector" disabled={busy} aria-label="Transformation settings">
+        <div className="ws-section-heading">
+          <h2>Source signals · {config.sources.length}</h2>
+          <button aria-expanded={picker} onClick={() => setPicker(!picker)}>{picker ? "Done" : "Choose signals"}</button>
+        </div>
+        {(picker || !config.sources.length) && <>
+          <input type="search" aria-label="Find signals" value={search} onChange={e => setSearch(e.target.value)} placeholder="Find a signal, dataset or unit" />
+          <div className="transform-catalog">{candidates.map(signal =>
+            <label key={signal.id} className="transform-source-choice">
+              <input type="checkbox" checked={config.sources.some(s => s.signalId === signal.id)} onChange={() => toggle(signal)} />
+              <span><strong>{signalLabel(signal)}</strong><small>{signal.datasetName} · {signal.clock.axisId === "utc" ? "UTC" : signal.clock.label}</small></span>
+            </label>)}
+            {!candidates.length && <p className="ws-muted">No matching signals.</p>}
+          </div>
+        </>}
+        {!!config.sources.length && <>
+          <div className="ws-section-heading"><h2>Time grid</h2><a className="ws-link" href={clocks}>Source clocks</a></div>
+          <div className="ws-form-grid"><label>Coverage<select value={config.grid.mode} onChange={e => edit({ ...config, grid: { ...config.grid, mode: e.target.value as TransformationConfig["grid"]["mode"], start: Math.max(...starts), end: Math.min(...ends) } })}><option value="intersection">Common coverage</option><option value="union">All source coverage · preserve holes</option><option value="custom">Custom interval</option></select></label>
             <label>Sampling interval (s)<input type="number" min="0.000001" step="any" value={config.grid.intervalSeconds} onChange={e => edit({ ...config, grid: { ...config.grid, intervalSeconds: Number(e.target.value) } })} /></label>
             {config.grid.mode === "custom" && <><label>Grid start (s from reference)<input type="number" step="any" value={(config.grid.start ?? base) - base} onChange={e => edit({ ...config, grid: { ...config.grid, start: base + Number(e.target.value) } })} /></label><label>Grid end (s from reference)<input type="number" step="any" value={(config.grid.end ?? base) - base} onChange={e => edit({ ...config, grid: { ...config.grid, end: base + Number(e.target.value) } })} /></label></>}
-          </div><p className="ws-notice">Coverage boundaries are retained. No method extrapolates beyond a source. Aggregation uses left-closed windows [time, time + interval).</p>
-          <button type="button" className="ws-outlined" onClick={() => edit({ ...config, sources: config.sources.map((source, i) => ({ ...source, clock: selectedSignals[i]?.clock, sourceUnit: selectedSignals[i]?.unit || "" })) })}>Use current source clocks and units</button>
-        </section>
-        <section className="ws-panel"><h2>3. Convert, resample and handle missing values</h2>{config.sources.map((source, index) => {
+
+          </div>
+          {config.grid.mode === "custom" && <p className="ws-muted">Seconds from {axisIds[0] === "utc" ? new Date(base * 1000).toISOString() : `${number(base)} s`}.</p>}
+          <h3>Resampling and units</h3>
+          {config.sources.map((source, index) => {
           const signal = selectedSignals[index], sourceUnit = source.sourceUnit ?? signal?.unit ?? "";
           const group = units.find(u => u.name === (aliases[sourceUnit] ?? sourceUnit));
           const options = group && (!group.requiresRotationalMeaning || source.rotational) ? units.filter(u => u.dimension === group.dimension).map(u => u.name) : [sourceUnit];
-          return <fieldset key={source.signalId} className="transform-signal"><legend>{signal?.datasetName} / {signal ? signalLabel(signal) : source.signalId}</legend>
-            <p className="ws-muted">Source unit:{" "}{sourceUnit || "unspecified"}{" "}→ output:{" "}{source.unit || "unspecified"}{" "}· source ID{" "}<code>{source.signalId}</code></p>
-            <div className="ws-form-grid ws-three"><label>Signal key{" "}{index + 1}<input value={source.key} maxLength={64} onChange={e => changeSource(index, { key: e.target.value })} /></label><label>Output name{" "}{index + 1}<input value={source.displayName} maxLength={160} onChange={e => changeSource(index, { displayName: e.target.value })} /></label>
+          return <details key={source.signalId} className="transform-signal">
+            <summary><code>{source.key}</code> · {source.displayName} <span className="ws-muted">{source.unit} · {source.resampling}</span></summary>
+            <p className="ws-muted">{signal?.datasetName} · {signal ? signalLabel(signal) : source.signalId}</p>
+            <div className="ws-form-grid"><label>Signal key{" "}{index + 1}<input value={source.key} maxLength={64} onChange={e => changeSource(index, { key: e.target.value })} /></label><label>Output name{" "}{index + 1}<input value={source.displayName} maxLength={160} onChange={e => changeSource(index, { displayName: e.target.value })} /></label>
               <label>Output unit{" "}{index + 1}<select value={source.unit} onChange={e => changeSource(index, { unit: e.target.value })}>{[...new Set([source.unit, ...options])].map(unit => <option key={unit} value={unit}>{unit || "Unspecified · preserved"}</option>)}</select></label>
               <label>Resampling{" "}{index + 1}<select value={source.resampling} onChange={e => changeSource(index, { resampling: e.target.value as TransformSource["resampling"] })}>{[["nearest", "Nearest sample"], ["linear", "Linear interpolation"], ["previous", "Previous value"], ["mean", "Window mean"], ["min", "Window minimum"], ["max", "Window maximum"]].map(([v, label]) => <option key={v} value={v}>{tr(label)}</option>)}</select></label>
               <label>Maximum gap (s){" "}{index + 1}<input type="number" min="0.000001" step="any" value={source.maxGapSeconds} onChange={e => changeSource(index, { maxGapSeconds: Number(e.target.value) })} /></label>
@@ -130,27 +176,64 @@ export function TransformationWorkspace({ workspaceId, datasets, definitionId, i
               {source.missing.method === "fixed" && <label>Fill value{" "}{index + 1}<input type="number" step="any" value={source.missing.value ?? 0} onChange={e => changeSource(index, { missing: { ...source.missing, value: Number(e.target.value) } })} /></label>}
               {source.missing.method === "statistic" && <label>Statistic{" "}{index + 1}<select value={source.missing.statistic || "median"} onChange={e => changeSource(index, { missing: { ...source.missing, statistic: e.target.value as "mean" | "median" | "min" | "max" } })}>{["mean", "median", "min", "max"].map(v => <option key={v}>{v}</option>)}</select></label>}
             </div>{group?.requiresRotationalMeaning && <label className="ws-inline"><input type="checkbox" checked={source.rotational || false} onChange={e => changeSource(index, { rotational: e.target.checked })} />This signal represents rotational speed (rpm / Hz)</label>}
-            <p className="ws-muted">Interpolation uses a maximum bracket span; previous value uses a maximum age. Statistical fills use original valid measurements inside the output window.</p>
-          </fieldset>;
-        })}</section>
-        <section className="ws-panel"><h2>4. Calculate derived signals</h2><p className="ws-muted">Reference stable keys:{" "}{config.sources.map(s => `${s.key} [${s.unit || "unspecified"}]`).join(" · ")}. Later calculations can use earlier derived keys.</p>
-          <p className="ws-muted">Arithmetic: + − * /. Scalar bounds in clip, minimum and maximum use the first input’s unit. Functions: abs, sqrt, log, exp, sin, cos, minimum, maximum, clip, diff, rate. rate uses elapsed seconds; its first sample is missing. Subtract absolute temperatures to obtain a temperature difference.</p>
-          {config.derived.map((output, index) => <fieldset className="transform-signal" key={index}><legend>Derived signal{" "}{index + 1}</legend><div className="ws-form-grid ws-three"><label>Derived key{" "}{index + 1}<input value={output.key} maxLength={64} onChange={e => changeDerived(index, { key: e.target.value })} /></label><label>Derived name{" "}{index + 1}<input value={output.displayName} onChange={e => changeDerived(index, { displayName: e.target.value })} /></label><label>Derived unit{" "}{index + 1}<input value={output.unit} onChange={e => changeDerived(index, { unit: e.target.value })} placeholder={"Infer when possible"} /></label></div><label>Expression{" "}{index + 1}<input className="transform-expression" value={output.expression} onChange={e => changeDerived(index, { expression: e.target.value })} placeholder={"s_1 - s_2 or rate(s_1)"} /></label><label>Description{" "}{index + 1}<input value={output.description || ""} onChange={e => changeDerived(index, { description: e.target.value })} /></label><button className="ws-danger" onClick={() => edit({ ...config, derived: config.derived.filter((_, i) => i !== index) })}>Remove derived signal{" "}{index + 1}</button></fieldset>)}
+
+            <small>Source ID <code>{source.signalId}</code></small>
+          </details>;
+        })}
+          <details className="transform-methods"><summary>Coverage and source settings</summary>
+            <p>Coverage stops at each source boundary. Aggregates use [time, time + interval). Maximum gap limits the interpolation bracket or the age of a previous sample.</p>
+            <p>Statistics use valid source measurements in the output window. Each execution retains its clock and unit settings.</p>
+            <button type="button" className="ws-outlined" onClick={() => edit({ ...config, sources: config.sources.map((source, i) => ({ ...source, clock: selectedSignals[i]?.clock, sourceUnit: selectedSignals[i]?.unit || "" })) })}>Use current source clocks and units</button>
+          </details>
+          <h3>Derived signals</h3>
+          {!!config.derived.length && <p className="ws-muted">{config.sources.map(s => `${s.key} [${s.unit || "unspecified"}]`).join(" · ")}</p>}
+          {config.derived.map((output, index) => <fieldset className="transform-signal" key={index}><legend>Derived signal{" "}{index + 1}</legend><div className="ws-form-grid"><label>Derived key{" "}{index + 1}<input value={output.key} maxLength={64} onChange={e => changeDerived(index, { key: e.target.value })} /></label><label>Derived name{" "}{index + 1}<input value={output.displayName} onChange={e => changeDerived(index, { displayName: e.target.value })} /></label><label>Derived unit{" "}{index + 1}<input value={output.unit} onChange={e => changeDerived(index, { unit: e.target.value })} placeholder={"Infer when possible"} /></label></div><label>Expression{" "}{index + 1}<input className="transform-expression" value={output.expression} onChange={e => changeDerived(index, { expression: e.target.value })} placeholder={"s_1 - s_2 or rate(s_1)"} /></label><label>Description{" "}{index + 1}<input value={output.description || ""} onChange={e => changeDerived(index, { description: e.target.value })} /></label><button className="ws-danger" onClick={() => edit({ ...config, derived: config.derived.filter((_, i) => i !== index) })}>Remove derived signal{" "}{index + 1}</button></fieldset>)}
           <button className="ws-outlined" onClick={() => { let i = config.derived.length + 1; while ([...config.sources, ...config.derived].some(s => s.key === `derived_${i}`)) i++; edit({ ...config, derived: [...config.derived, { key: `derived_${i}`, displayName: tr("Derived signal {0}", {0: i}), expression: config.sources[0].key, unit: "" }] }); }}>+ Add derived signal</button>
-          <p className="ws-notice">Compatible additions and subtractions convert units automatically. Complex products require an explicit output unit; their numeric inputs use the units displayed above.</p>
-        </section>
-      </>}
-    </fieldset>
-    {previewing && <p role="status">Computing preview…</p>}{previewError && <p className="ws-error" role="alert">{previewError}</p>}
-    {preview && <section className="ws-panel" aria-label={"Transformation preview"}><h2>5. Preview calculated data</h2><p>{preview.metadata.rowCount.toLocaleString("en")}{" "}samples ·{" "}{preview.metadata.columns.length}{" "}signals ·{" "}{timeLabel(preview.metadata.time, 0)} → {timeLabel(preview.metadata.time, preview.metadata.time.end)} · {number(config.grid.intervalSeconds)}{" "}s interval</p>
-      <div className="ws-table-scroll"><table><thead><tr><th>Signal</th><th>Before fill: valid / missing</th><th>After fill: valid / missing</th><th>Range before → after fill</th><th>Original observations</th><th>Processed points</th></tr></thead><tbody>{preview.metadata.transformation?.quality.map(q => <tr key={q.key}><td>{q.key}</td><td>{q.before.validCount} / {(q.before.missingFraction * 100).toFixed(1)}%</td><td>{q.after.validCount} / {(q.after.missingFraction * 100).toFixed(1)}%</td><td>{shown(q.before.min)} – {shown(q.before.max)} → {shown(q.after.min)} – {shown(q.after.max)}</td><td>{q.observedCount}</td><td>{Object.entries(q.provenance).filter(([key, value]) => value > 0 && key !== "missing").map(([key, value]) => `${tr(provenanceLabels[key] || key)}: ${value}`).join(" · ")}</td></tr>)}</tbody></table></div>
-      {preview.metadata.columns.map(column => <Plot key={column.name} times={preview.series.times} values={preview.series.values[column.name]} segmentIds={preview.series.segmentIds?.[column.name]} title={signalLabel(column)} axis={preview.metadata.time} />)}
+
+          <details className="transform-methods"><summary>Expression reference</summary>
+            <p>Use signal keys and earlier derived results with +, −, *, /, abs, sqrt, log, exp, sin, cos, minimum, maximum, clip, diff or rate. The first rate sample is missing. Elapsed time uses seconds.</p>
+            <p>Compatible additions and subtractions convert units automatically. Subtracting absolute temperatures yields a difference. Scalar bounds use the first input’s unit. Complex products need an output unit.</p>
+          </details>
+        </>}
+      </fieldset>
+      <div className="transform-data">
+        <div className="ws-section-heading">
+          <h2>Output preview</h2>
+          <span className="ws-muted" role="status">{previewing ? "Computing…" : previewError && preview ? "Previous preview" :
+            preview && `${preview.metadata.rowCount.toLocaleString("en")} samples · ${preview.metadata.columns.length} signals · ${number(preview.metadata.time.sampleInterval || config.grid.intervalSeconds)} s interval`}</span>
+          <button disabled={busy || previewing || !config.sources.length} onClick={() => setNonce(v => v + 1)}>Recompute preview</button>
+        </div>
+        {!config.sources.length && <p className="ws-notice">Choose source signals to preview the aligned data.</p>}
+        {axisIds.length > 1 ? <p className="ws-error" role="alert">Sources use independent clocks. <a className="ws-link" href={clocks}>Align sources</a></p>
+          : previewError && <p className="ws-error" role="alert">{previewError}</p>}
+        {preview && <section aria-label="Transformation preview" aria-busy={previewing} className={previewing || previewError ? "transform-stale" : ""}>
+          <Timeline start={preview.metadata.time.start} end={preview.metadata.time.end} axis={preview.metadata.time}
+            storageKey={`transform.${workspaceId}.${config.sources[0]?.signalId}.${preview.metadata.time.origin ?? ""}`}>
+            {preview.metadata.columns.map((column, i) => <Plot key={column.name} times={preview.series.times}
+              values={preview.series.values[column.name]} segmentIds={preview.series.segmentIds?.[column.name]}
+              color={["#0865ce", "#00877d", "#8452c8", "#c46313"][i % 4]} title={`${column.name} · ${signalLabel(column)}`} axis={preview.metadata.time} showIsolatedPoints />)}
+          </Timeline>
+          <h3>Coverage before and after filling</h3>
+          <div className="ws-table-scroll"><table>
+            <thead><tr><th>Key</th><th>Valid</th><th>Missing</th><th>Range</th><th>Original</th><th>Sample origin</th></tr></thead>
+            <tbody>{preview.metadata.transformation?.quality.map(q => <tr key={q.key}>
+              <td>{q.key}</td><td>{q.before.validCount} → {q.after.validCount}</td>
+              <td>{(q.before.missingFraction * 100).toFixed(1)}% → {(q.after.missingFraction * 100).toFixed(1)}%</td>
+              <td>{shown(q.before.min)} – {shown(q.before.max)} → {shown(q.after.min)} – {shown(q.after.max)}</td>
+              <td>{q.observedCount}</td><td>{Object.entries(q.provenance).filter(([key, value]) => value > 0 && key !== "missing")
+                .map(([key, value]) => `${tr(provenanceLabels[key] || key)} · ${value}`).join(", ") || "—"}</td>
+            </tr>)}</tbody>
+          </table></div>
       <details><summary>Inspect sample values and provenance</summary><div className="ws-table-scroll"><table><thead><tr><th>Time (s)</th>{preview.metadata.columns.map(c => <th key={c.name}>{signalLabel(c)}</th>)}</tr></thead><tbody>{preview.samples.map((sample, i) => <tr key={i}><td>{number(sample.time)}</td>{preview.metadata.columns.map(c => <td key={c.name}>{shown(sample.values[c.name])}<small className="transform-cell-note">{tr(provenanceLabels[sample.provenance[c.name]])} · {sample.observed[c.name] ? "original coverage" : "processed / missing"}</small></td>)}</tr>)}</tbody></table></div></details>
-    </section>}
-    <div className="ws-panel transform-actions"><button className="ws-outlined" disabled={busy || !config.sources.length} onClick={() => setNonce(v => v + 1)}>Recompute preview</button><button className="ws-outlined" disabled={busy || !preview || previewing || !!previewError || !name.trim()} onClick={() => void save(false)}>Save configuration</button><button className="ws-primary" disabled={busy || !preview || previewing || !!previewError || !name.trim()} onClick={() => void save(true)}>{busy ? "Saving and computing…" : "Generate new dataset ↗"}</button></div>
-    {status && <p className="ws-notice" role="status">{tr(...status)}</p>}{generated && <section className="ws-panel"><h2>{generated.name}</h2><p>The generated dataset is available in Signal catalog, Explorer, Analysis, Experiments and Incidents.</p><div className="ws-inline"><a className="ws-link" href={`#${prefix}/datasets/${generated.id}`}>Open dataset and provenance ↗</a><button className="ws-primary" onClick={() => { onGenerated(generated); go(analysisPath(workspaceId, generated.id, generated.metadata.columns.map(c => c.name))); }}>Analyze generated dataset ↗</button><a className="ws-link" href={`#${prefix}/experiments/new/${generated.id}`}>Create experiment from generated dataset ↗</a></div><TransformationLineage dataset={generated} /></section>}
-    {currentExecutions.length > 0 && <section className="ws-panel"><h2>Saved executions</h2>{currentExecutions.map(dataset => <p key={dataset.id}><a className="ws-link" href={`#${prefix}/datasets/${dataset.id}`}>{dataset.name}</a> · {dateLabel(dataset.created_at)} · {dataset.metadata.rowCount}{" "}samples</p>)}</section>}
-  </>;
+
+        </section>}
+        {saved && <p className="ws-muted">Revision {saved.revision} · saved {dateLabel(saved.updated_at)}</p>}
+        {currentExecutions.length > 0 && <details><summary>Saved executions · {currentExecutions.length}</summary>
+          {currentExecutions.map(dataset => <p key={dataset.id}><a className="ws-link" href={`#${prefix}/datasets/${dataset.id}`}>{dataset.name}</a> · {dateLabel(dataset.created_at)} · {dataset.metadata.rowCount} samples</p>)}
+        </details>}
+      </div>
+    </div>
+  </div>;
 }
 
 export function TransformationLineage({ dataset }: { dataset: Dataset }) {

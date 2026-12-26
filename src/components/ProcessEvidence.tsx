@@ -25,10 +25,10 @@ const POS: Record<string, [number, number]> = {
   composition: [440, 47],
 };
 const EDGE_COLOR: Record<string, string> = {
-  material: "#b5ed9a",
-  energy: "#e2bc75",
-  control: "#b4a0db",
-  feedback: "#71858e",
+  material: "#0865ce",
+  energy: "#b3540e",
+  control: "#8452c8",
+  feedback: "#586779",
 };
 
 export function EvidenceResult({ pending, children, pendingLabel = "Updating evidence for the selected window…" }: { pending: boolean; children: ReactNode; pendingLabel?: string }) {
@@ -107,7 +107,7 @@ function Topology({
               height="18"
               patternUnits="userSpaceOnUse"
             >
-              <circle cx="1" cy="1" r=".6" fill="#35412e" />
+              <circle cx="1" cy="1" r=".6" fill="#d8dee5" />
             </pattern>
           </defs>
           <rect width="900" height="344" fill="url(#p-grid)" opacity=".48" />

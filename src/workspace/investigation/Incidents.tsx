@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "rea
 import { api, message, prognosticSessionHref, withPlantRun } from "../api";
 import { SensorHealthResult } from "../monitoring/SensorHealthWorkspace";
 import type { HealthResult } from "../monitoring/sensorHealthTypes";
-import { Plot, SignalPlots } from "../Charts";
+import { Plot, SignalPlots, Timeline } from "../Charts";
 import { intervalWindow } from "../monitoring/findings";
 import { IncidentLinkDialog, incidentStatuses } from "./IncidentLinkDialog";
 import { Contributions } from "../monitoring/Results";
@@ -54,7 +54,7 @@ function IncidentList({ workspaceId, datasets }: { workspaceId: string; datasets
   }, [workspaceId, status, q, start, end]);
   const sorted = sort === "time" ? [...incidents].sort((a, b) => (b.start_time ?? -Infinity) - (a.start_time ?? -Infinity)) : incidents;
   return <div className="incident-workstation">
-    <div className="ws-page-title"><div><div className="ws-kicker">05 / INCIDENT INVESTIGATION</div><h1>Incident investigation<span className="ws-accent">.</span></h1><p>Organize detection intervals, analyses and investigation work into an incident you can maintain over time.</p></div><button className="ws-primary" onClick={() => setCreating(true)}>＋ Create incident</button></div>
+    <div className="ws-page-title"><div><h1>Incident investigation</h1><p>Organize detection intervals, analyses and investigation work into an incident you can maintain over time.</p></div><button className="ws-primary" onClick={() => setCreating(true)}>＋ Create incident</button></div>
     <div className="ws-panel"><div className="ws-form-grid incident-filters">
       <label>Find incidents<input placeholder={"Title or incident description"} value={q} onChange={e => setQ(e.target.value)} /></label>
       <label>Investigation status<select value={status} onChange={e => setStatus(e.target.value)}><option value="">All statuses</option>{Object.entries(incidentStatuses).map(([key, label]) => <option key={key} value={key}>{tr(label)}</option>)}</select></label>
@@ -80,7 +80,7 @@ function IncidentPage({ workspaceId, incidentId, datasets, jobs }: { workspaceId
     }).catch(e => { if (!controller.signal.aborted) setError(message(e)); });
     return () => controller.abort();
   }, [incidentId, workspaceId]);
-  return error ? <p className="ws-error" role="alert">{errorMessage(error)}</p> : incident ? <IncidentDetail initial={incident} datasets={datasets} jobs={jobs} /> : <p role="status">Restoring incident and investigation records…</p>;
+  return error ? <p className="ws-error" role="alert">{errorMessage(error)}</p> : incident ? <IncidentDetail key={incident.id} initial={incident} datasets={datasets} jobs={jobs} /> : <p role="status">Restoring incident and investigation records…</p>;
 }
 
 export function IncidentDetail({ initial, datasets, jobs }: { initial: Incident; datasets: Dataset[]; jobs: Job[] }) {
@@ -114,7 +114,7 @@ export function IncidentDetail({ initial, datasets, jobs }: { initial: Incident;
     setBusy(true); setError(""); setNotice("");
     try {
       const updated = await api<Incident>(`${base}${path}`, body, method);
-      setIncident(updated); setNotice("Saved to the workspace. Continue investigating the next time you open it.");
+      setIncident(updated); setNotice("Changes saved.");
       if (focused && !updated.links.some(link => link.id === focused)) {
         setFocused(updated.links.find(link => (link.details.datasetId && link.kind !== "safety-predicted") || link.details.run)?.id || ""); setSelection(null);
       }
@@ -130,11 +130,13 @@ export function IncidentDetail({ initial, datasets, jobs }: { initial: Incident;
   function begin(kind: IncidentEntry["kind"]) { setNewKind(kind); setEditing("new"); }
   return <div className="incident-workstation">
     <a className="ws-link" href={`#/workspaces/${incident.workspace_id}/incidents`}>← Back to incidents</a>
-    <div className="ws-page-title"><div><div className="ws-kicker">INCIDENT /{" "}{incident.id.slice(0, 8)}</div><h1>{incident.title}</h1><p>{incidentStatuses[incident.status]}{" "}· Created{" "}{dateLabel(incident.created_at)}{" "}· Updated{" "}{dateLabel(incident.updated_at)}</p></div><span className="ws-badge">{new Set(incident.links.filter(l => l.details.analysisId).map(l => l.details.analysisId)).size}{" "}linked analyses</span></div>
-    <nav className="incident-nav" aria-label={"Incident investigation sections"}>{[["information", "Overview"], ["timeline", "Timeline"], ["comparison", "Analysis comparison"], ["sources", "Data and analysis"], ["investigation", "Investigation and evidence"], ["conclusion", "Investigation conclusion"], ["report", "Professional report"]].map(([id, title]) => <a key={id} href={`#incident-${id}`} onClick={e => { e.preventDefault(); document.getElementById(`incident-${id}`)?.scrollIntoView(); }}>{title}</a>)}</nav>
+    <div className="ws-page-title"><div><h1>{incident.title}</h1><p>{incidentStatuses[incident.status]}{" "}· Created{" "}{dateLabel(incident.created_at)}{" "}· Updated{" "}{dateLabel(incident.updated_at)}</p></div><span className="ws-badge">{new Set(incident.links.filter(l => l.details.analysisId).map(l => l.details.analysisId)).size}{" "}linked analyses</span></div>
+    <nav className="incident-nav" aria-label={"Incident investigation sections"}>{[["information", "Edit details"], ["timeline", "Timeline"], ["comparison", "Analysis comparison"], ["sources", "Data and analysis"], ["investigation", "Evidence"], ["conclusion", "Conclusion"], ["report", "Professional report"]].map(([id, title]) => <a key={id} href={`#incident-${id}`} onClick={e => { e.preventDefault(); const target = document.getElementById(`incident-${id}`); if (target instanceof HTMLDetailsElement) target.open = true; target?.scrollIntoView(); }}>{title}</a>)}</nav>
     {error && <p className="ws-error" role="alert">{errorMessage(error)}</p>}{notice && <p className="ws-saved" role="status">{tr(notice)}</p>}
-    <form className="ws-panel incident-form" id="incident-information" onSubmit={basic}>
-      <div className="ws-section-heading"><h2>Incident information</h2><span className="ws-muted">{eventTime(incident, incident.start_time, datasets)} → {eventTime(incident, incident.end_time, datasets)}</span></div>
+    <details className="incident-metadata" id="incident-information" open={!incident.links.length}>
+      <summary>Edit incident information · {eventTime(incident, incident.start_time, datasets)} → {eventTime(incident, incident.end_time, datasets)}</summary>
+    <form className="ws-panel incident-form" onSubmit={basic}>
+
       <div className="ws-form-grid"><label>Incident title<input required maxLength={160} value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label><label>Investigation status<select value={draft.status} onChange={e => setDraft({ ...draft, status: e.target.value as Incident["status"] })}>{Object.entries(incidentStatuses).map(([k, v]) => <option value={k} key={k}>{v}</option>)}</select></label></div>
       <div className="ws-form-grid"><label>Start time (seconds)<input type="number" step="any" value={draft.start_time ?? ""} onChange={e => setDraft({ ...draft, start_time: e.target.value === "" ? null : Number(e.target.value) })} /></label><label>End time (seconds)<input type="number" step="any" min={draft.start_time ?? undefined} value={draft.end_time ?? ""} onChange={e => setDraft({ ...draft, end_time: e.target.value === "" ? null : Number(e.target.value) })} /></label></div>
       <label>Time origin (date and time with timezone, optional)<input placeholder={"For example 2026-10-24T08:00:00Z"} value={draft.time_origin || ""} onChange={e => setDraft({ ...draft, time_origin: e.target.value || null })} /></label>
@@ -142,7 +144,7 @@ export function IncidentDetail({ initial, datasets, jobs }: { initial: Incident;
       <label>Incident description<textarea rows={3} value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} maxLength={50000} /></label>
       <p className="ws-muted">You maintain the incident range. Each source’s curves and anomaly intervals retain their own clock; linking datasets does not automatically shift time.</p>
       <div className="ws-inline"><button className="ws-primary" disabled={busy}>Save information</button>{incident.status !== "archived" && <button type="button" disabled={busy} onClick={async () => { if (await mutate("", { status: "archived" }, "PATCH")) setDraft(d => ({ ...d, status: "archived" })); }}>Archive incident</button>}</div>
-    </form>
+    </form></details>
 
     <IncidentTimeline incident={incident} selection={selection} onSelect={selectWindow} onRecord={event => { const entry = incident.entries.find(e => e.id === event.entryId); if (entry) setEditing(entry); }} onSection={id => document.getElementById(id)?.scrollIntoView()} />
     <div ref={preview} id="incident-window" className="incident-preview-anchor">{link ? <SourcePreview key={link.id} source={link} workspaceId={incident.workspace_id} datasets={datasets} selection={selection} onSelection={setSelection} /> : selection && <p className="ws-notice">No displayable measurements are linked to this clock. Link a source under Data and analysis.</p>}</div>
@@ -288,9 +290,13 @@ function MeasurementSourcePreview({ source, datasets, selection, onSelection }: 
   return <section className="ws-panel incident-preview" aria-label={"Linked source details"}><h2>{source.details.title}</h2><SourceSummary source={source} datasets={datasets} />
     {range && <SharedWindow range={range} at={selectedTime ?? interval?.peakTime ?? range[1]} axis={dataset?.metadata.time || numericAxis} apply={(start, end, at) => onSelection({ ...selection, axisId: clock.axisId, start: start+clock.offset, end: end+clock.offset, at: at+clock.offset, linkId: source.id, analysisId: source.details.analysisId })} />}
     {error && <p className="ws-error" role="alert">{errorMessage(error)}</p>}
-    {result && dataset && indexes && <Plot title={tr("{0} · linked time window", {0: result.algorithmLabel})} times={indexes.map(v => v.t)} values={indexes.map(v => result.states?.[v.i] === "abstain" ? null : result.scores[v.i])} axis={dataset.metadata.time} threshold={result.threshold} intervals={interval ? [interval] : result.intervals} color="#e9927d" selectedTime={selectedTime} onSelectTime={choose} />}
+    {dataset && range && <Timeline start={range[0]} end={range[1]} axis={dataset.metadata.time}
+      storageKey={`incident.${source.id}.${range[0]}.${range[1]}`} selectedTime={selectedTime} onSelectTime={choose}>
+    {result && dataset && indexes && <Plot title={tr("{0} · linked time window", {0: result.algorithmLabel})} times={indexes.map(v => v.t)} values={indexes.map(v => result.states?.[v.i] === "abstain" ? null : result.scores[v.i])} axis={dataset.metadata.time} threshold={result.threshold} intervals={interval ? [interval] : result.intervals} color="#c03f37" selectedTime={selectedTime} onSelectTime={choose} />}
+      <SignalPlots dataset={dataset} signals={signals} range={range} intervals={interval ? [interval] : result?.intervals} selectedTime={selectedTime} onSelectTime={choose} />
+    </Timeline>}
     {interval && <Contributions values={interval.contributions} signals={interval.signals} metric={source.details.contributionMetric} label={s => dataset ? namedSignal(dataset, s) : s} />}
-    {dataset && <><fieldset><legend>Original signal curves</legend><div className="ws-signal-list">{dataset.metadata.columns.map(c => <label key={c.name}><input type="checkbox" checked={signals.includes(c.name)} onChange={e => setSignals(e.target.checked ? [...signals, c.name] : signals.filter(s => s !== c.name))} />{signalLabel(c)}</label>)}</div></fieldset><SignalPlots dataset={dataset} signals={signals} range={range} intervals={interval ? [interval] : result?.intervals} selectedTime={selectedTime} onSelectTime={choose} />{selectedTime !== undefined && signals.length > 0 && <SignalSnapshot dataset={dataset} signals={signals} at={selectedTime} choose={choose} />}</>}
+    {dataset && <><fieldset><legend>Original signal curves</legend><div className="ws-signal-list">{dataset.metadata.columns.map(c => <label key={c.name}><input type="checkbox" checked={signals.includes(c.name)} onChange={e => setSignals(e.target.checked ? [...signals, c.name] : signals.filter(s => s !== c.name))} />{signalLabel(c)}</label>)}</div></fieldset>{selectedTime !== undefined && signals.length > 0 && <SignalSnapshot dataset={dataset} signals={signals} at={selectedTime} choose={choose} />}</>}
     {health && <SensorHealthResult result={health} dataset={dataset} embedded initialEpisode={source.details.episodeIndex} />}
     {source.details.run && <Suspense fallback={<p>Opening experiment result…</p>}><SavedRunView run={source.details.run} /></Suspense>}
   </section>;

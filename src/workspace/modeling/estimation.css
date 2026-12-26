@@ -1,11 +1,25 @@
-.estimation-workspace .ws-panel { margin-bottom: 20px; }
-.estimation-workspace fieldset { border: 0; padding: 0; min-width: 0; }
-.estimation-workspace summary { cursor: pointer; padding: 6px 0 16px; }
-.estimation-workspace form .ws-form-grid { margin: 16px 0; }
-.estimation-workspace .estimation-check { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
-.estimation-workspace .estimation-check input { width: auto; }
+.estimation-workspace .ws-panel { margin-bottom:12px; }
+.estimation-toolbar { display: grid; align-items: end; gap: var(--space); grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; margin-bottom: var(--space); }
+.estimation-toolbar label { display: grid; align-items: center; gap: 8px; grid-template-columns: auto minmax(0,1fr); }
+.estimation-settings, .estimation-settings details { margin: 0; }
+.estimation-settings fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.estimation-settings summary { padding: 9px 0; cursor: pointer; }
+.estimation-settings summary span { font-size: 12px; font-weight: 400; color: var(--ws-muted); margin-left: 8px; }
+.estimation-settings .ws-form-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,215px),1fr)); }
+.estimation-settings fieldset > .ws-form-grid:first-child { margin-top: 2px; }
+.estimation-settings .ws-inline { margin: var(--space) 0; gap: 7px 18px; }
+.estimation-settings .estimation-check { min-height: var(--row); }
+.estimation-settings .ws-three { margin-top: 0; }
+.estimation-settings details > button { margin-top: var(--space); }
+.estimation-results .ws-form-grid { grid-template-columns: repeat(2,minmax(0,160px)); }
+.estimation-results .ws-panel > details { margin: 5px 0; border: 0; }
 .estimation-workspace textarea { font-family: var(--font-mono, monospace); max-width: 100%; }
 .estimation-model { width: 100%; }
 .estimation-workspace pre { max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.estimation-results .ws-plot { margin-bottom: 18px; }
-.estimation-results caption { text-align: left; padding: 12px 0; color: #b5ed9a; }
+.estimation-results caption { text-align: left; padding-bottom: 6px; color: var(--ws-accent); }
+@media(max-width: 1150px) {
+  .estimation-toolbar label { display: flex; }
+}
+@media(max-width: 680px) {
+  .estimation-toolbar { grid-template-columns: minmax(0,1fr); }
+}

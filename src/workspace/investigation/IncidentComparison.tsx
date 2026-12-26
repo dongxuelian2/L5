@@ -26,9 +26,9 @@ export function IncidentComparison({ view, selectedIds, onIds, loading, selectio
         <h3>{axis.label}</h3><p>First alarm:{group.firstDetection == null ? "Not detected" : timeLabel(clock, group.firstDetection)}{" "}· First-alarm spread:{group.firstAlarmSpread == null ? "Requires at least two analyses with alarms" : `${number(group.firstAlarmSpread)} s`}{" "}· Common intervals{" "}{group.common.length}{" "}items</p>
         {members.length === 1 && <p className="ws-muted">Only one selected analysis uses this clock. Numerical seconds from other datasets are not automatically aligned.</p>}
         {intervals.length > 0 && <div className="incident-lanes"><svg viewBox={`0 0 960 ${members.length*38+40}`} role="group" aria-label={tr("{0} algorithm detection intervals", {0: axis.label})}>
-          {members.map((a, row) => <g key={a.id}><text x="0" y={row*38+25}>{tr(a.result.algorithmLabel).slice(0, 22)}</text><line x1="185" x2="925" y1={row*38+20} y2={row*38+20} stroke="#3d4936" />
+          {members.map((a, row) => <g key={a.id}><text x="0" y={row*38+25}>{tr(a.result.algorithmLabel).slice(0, 22)}</text><line x1="185" x2="925" y1={row*38+20} y2={row*38+20} stroke="#d8dee5" />
             {a.intervals.map(i => <g key={i.index} role="button" tabIndex={0} aria-label={tr("{0} interval {1} to {2}", {0: a.result.name, 1: timeLabel(clock, i.start), 2: timeLabel(clock, i.end)})} onClick={() => focus(a, i.start, i.end, i.peakTime, i.index, i.linkId)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); focus(a, i.start, i.end, i.peakTime, i.index, i.linkId); } }}>
-              <rect x={x(i.start)} y={row*38+10} width={Math.max(6,x(i.end)-x(i.start))} height="20" rx="2" fill="#b5ed9a" opacity=".75" /><circle cx={x(i.peakTime)} cy={row*38+20} r="3" fill="#e2bc75" />
+              <rect x={x(i.start)} y={row*38+10} width={Math.max(6,x(i.end)-x(i.start))} height="20" rx="2" fill="#0865ce" opacity=".75" /><circle cx={x(i.peakTime)} cy={row*38+20} r="3" fill="#b3540e" />
             </g>)}
           </g>)}<text x="185" y={members.length*38+26}>{timeLabel(clock, first)}</text><text x="925" textAnchor="end" y={members.length*38+26}>{timeLabel(clock, last)}</text>
         </svg></div>}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { t as tr } from "../../lib/text";
 import { errorMessage } from "../../lib/text";
 import { api, message } from "../api";
-import { Plot } from "../Charts";
+import { Plot, Timeline } from "../Charts";
 import { cachedSeries } from "../seriesCache";
 import { incidentAxis, namedSignal, number, timeLabel, type AnalysisResult, type Dataset, type IncidentAxis } from "../types";
 import type { AlarmEvent } from "./alarmTypes";
@@ -73,6 +73,7 @@ export function AlarmEvidence({ event, dataset, axis, workspaceId }: {
     {error && <p role="alert" className="ws-error">{errorMessage(error)}</p>}
     {!result && !error && <p role="status">Loading detector evidence…</p>}
     <p className="ws-muted">{tr("Cursor at {0}. Select a chart to move both cursors.", { 0: alarmTime(axis, at) })}</p>
+    <Timeline start={timeDomain[0]} end={timeDomain[1]} axis={alignedAxis} storageKey={`alarm.${event.analysisId}.${event.intervalIndex}`} selectedTime={at} onSelectTime={setAt}>
     <Plot {...scoreWindow} title={"Detector score"} axis={alignedAxis} threshold={event.threshold}
       intervals={highlights} timeDomain={timeDomain} gaps={qualityGaps} selectedTime={at} onSelectTime={setAt} />
     {names.length > 0 && <label className="alarm-signal-choice">Measurement signal
@@ -83,5 +84,6 @@ export function AlarmEvidence({ event, dataset, axis, workspaceId }: {
       timeDomain={timeDomain} gaps={qualityGaps} selectedTime={at} onSelectTime={setAt} />
       : measurementError ? <div role="alert" className="ws-error">{errorMessage(measurementError)} <button onClick={() => void cache.load([activeSignal], true)}>Retry signal</button></div>
       : activeSignal && <p role="status">Loading measurement evidence…</p>}
+    </Timeline>
   </section>;
 }

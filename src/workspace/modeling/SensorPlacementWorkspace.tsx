@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { errorMessage } from "../../lib/text";
 import { api, go, message } from "../api";
 import { SensorPlacementForm } from "./SensorPlacementForm";
@@ -19,19 +19,26 @@ export function SensorPlacementWorkspace({ workspaceId, runId, onChanged }: {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const formId = useId();
+  const loaded = useRef<string | null>(null);
   const pending = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const request = new AbortController();
-    setLoading(true);
+    const key = endpoint + "/" + (runId ?? "");
+    const resume = loaded.current === key;
+    setLoading(!resume);
     setBusy(false);
-    setError("");
+    if (!resume) { setError(""); setEditing(false); }
     Promise.all([api<Options>(endpoint, undefined, "GET", request.signal),
-      runId ? api<Run>(endpoint + "/" + runId, undefined, "GET", request.signal) : Promise.resolve(undefined)])
+      runId && !resume ? api<Run>(endpoint + "/" + runId, undefined, "GET", request.signal) : Promise.resolve(undefined)])
       .then(([data, current]) => {
         if (request.signal.aborted) return;
         setOptions(data);
         setSaved(data.runs);
+        if (resume) return;
+        loaded.current = key;
         setRun(current);
         setConfig(current?.analysis.config ?? data.defaults);
         setName(current?.name ?? "");
@@ -42,13 +49,13 @@ export function SensorPlacementWorkspace({ workspaceId, runId, onChanged }: {
 
   async function execute(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || !config || config.hypotheses.length < 2) return;
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
     setError("");
     try {
-      const current = await api<Run>(endpoint, { name, config }, "POST", controller.signal);
+      const current = await api<Run>(endpoint, { name: name.trim() || "Tank sensor placement", config }, "POST", controller.signal);
       if (!controller.signal.aborted) go(endpoint.slice(1) + "/" + current.id);
     } catch (e) {
       if (!controller.signal.aborted) setError(message(e));
@@ -77,30 +84,31 @@ export function SensorPlacementWorkspace({ workspaceId, runId, onChanged }: {
   }
 
   return <div className="sensor-workspace">
-    <header className="ws-page-title"><div>
-      <h1>Fault detectability and sensor placement</h1>
-      <p>Compare coupled-tank fault trajectories under declared noise and choose measurements within an installation budget.</p>
-    </div></header>
     {error && <p className="ws-error" role="alert">{errorMessage(error)}</p>}
     {loading ? <p role="status">Loading</p> : options && config && <>
-      <div className="ws-panel sensor-actions">
+      <div className="sensor-actions">
         <label>Saved sensor studies<select value={runId ?? ""} disabled={busy} onChange={e =>
           go(endpoint.slice(1) + (e.target.value ? "/" + e.target.value : ""))}>
           <option value="">New sensor study</option>
           {saved.map(item => <option key={item.id} value={item.id}>{item.name} · {new Date(item.created_at).toLocaleString("en")}</option>)}
         </select></label>
-        {run && <>
+        {run && !editing && <>
           <a className="ws-outlined" href={"/api" + endpoint + "/" + run.id + "/analysis.json"}>Download analysis JSON</a>
           <a className="ws-outlined" href={"/api" + endpoint + "/" + run.id + "/report.html?download=1"}>Download offline report</a>
           <a className="ws-outlined" href={"/api" + endpoint + "/" + run.id + "/report.html"}
             target="_blank" rel="noreferrer">Open offline report</a>
         </>}
+        {(!run || editing) && <>
+          {config.hypotheses.length < 2 && <span className="ws-danger" role="alert">Select at least two distinct fault hypotheses.</span>}
+          <button form={formId} className="ws-primary" disabled={busy || config.hypotheses.length < 2}>Run, optimize and save</button>
+        </>}
       </div>
-      {run ? <details className="sensor-edit"><summary>Edit settings and save a new run</summary>
-        <SensorPlacementForm {...{ options, config, setConfig, name, setName, busy }} onRun={execute} />
-      </details> : <SensorPlacementForm {...{ options, config, setConfig, name, setName, busy }} onRun={execute} />}
+      {run ? <details className="sensor-edit" open={editing} onToggle={event => setEditing(event.currentTarget.open)}>
+        <summary>Edit settings and save a new run</summary>
+        <SensorPlacementForm {...{ formId, options, config, setConfig, name, setName, busy }} onRun={execute} />
+      </details> : <SensorPlacementForm {...{ formId, options, config, setConfig, name, setName, busy }} onRun={execute} />}
       {busy && <p role="status">Processing sensor study…</p>}
-      {run && <SensorPlacementResults key={run.id} analysis={run.analysis} publish={publish} busy={busy} />}
+      {run && <SensorPlacementResults key={run.id} runId={run.id} analysis={run.analysis} publish={publish} busy={busy} />}
     </>}
   </div>;
 }

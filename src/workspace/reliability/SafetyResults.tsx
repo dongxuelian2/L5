@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { t as tr } from "../../lib/text";
 import { errorMessage } from "../../lib/text";
-import { Plot } from "../Charts";
+import { Plot, Timeline } from "../Charts";
 import { tankSignalLabels, uncertaintyLabels } from "./SafetyEditors";
 import type { SafetyAssessment, SafetyDefinition, SafetyEvidence, SafetyForecast, SafetyInterval, SafetyObservation, SafetySeries, SafetyState } from "./safetyTypes";
 import { dateLabel, number, signalLabel, timeLabel, type Signal, type TimeAxis } from "../types";
 
 const stateLabels: Record<SafetyState, string> = { normal: "Within limits", warning: "Warning", violation: "Violation", unavailable: "Unavailable" };
-const stateColors = { normal: "#b5ed9a", warning: "#e2bc75", violation: "#e9927d", unavailable: "#a8afbf" };
+const stateColors = { normal: "#0865ce", warning: "#b3540e", violation: "#c03f37", unavailable: "#586779" };
 const forecastLabels = { crossing: "Crossing predicted", "no-crossing": "No crossing in horizon", unavailable: "Forecast unavailable" };
 const forecastReasons: Record<string, string> = {
   "unsupported-model": "Choose a raw coupled-tank simulation Dataset.",
@@ -120,6 +120,9 @@ function ObservationView({ observation, axis, signals, canAttach, attach }: {
       <div><span>Violation duration (s)</span><strong>{numberOrDash(observation.violationDuration)}</strong></div>
     </div>
     {current?.duplicateTimestamp && <p className="ws-notice">The latest timestamp has duplicate observations.</p>}
+    <Timeline axis={axis} start={axis.start} end={axis.end}
+      storageKey={`limit.${constraint.id}.${axis.origin}.${axis.start}.${axis.end}`}
+      selectedTime={selectedTime} onSelectTime={time => setSelection({ time })}>
     <SafetyPlot definition={constraint} series={series} axis={axis} intervals={[...intervals.filter(item => item.state !== "violation"), ...rawViolationIntervals]} gaps={quality.gaps}
       selectedTime={selectedTime} onSelectTime={time => setSelection({ time })} />
     {selectedTime != null && <MeasurementEvidence observation={observation} axis={axis} signals={signals} selectedTime={selectedTime} />}
@@ -131,6 +134,7 @@ function ObservationView({ observation, axis, signals, canAttach, attach }: {
           segmentIds={series.segmentIds} selectedTime={selectedTime} onSelectTime={time => setSelection({ time })} />;
       })}
     </details>}
+    </Timeline>
     <div className="safety-evidence">
       <h4>Observation coverage</h4>
       <dl>

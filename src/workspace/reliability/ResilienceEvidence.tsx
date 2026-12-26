@@ -1,7 +1,7 @@
 import { t as tr } from "../../lib/text";
 import { errorMessage } from "../../lib/text";
 import { useMemo, useState } from "react";
-import { Plot } from "../Charts";
+import { Plot, Timeline } from "../Charts";
 import { fraction } from "./ResilienceCampaign";
 import { FaultTimeline, faultName, signalName, targetName } from "./ResilienceScenario";
 import { number, type TimeAxis } from "../types";
@@ -126,6 +126,8 @@ export function EvidenceView({ title, simulation, evaluation, busy, exported, on
     </div>
     <div className="ws-section-heading"><h3>Ground-truth fault timeline</h3></div>
     <FaultTimeline faults={schedule} duration={scenario.duration} selectedId={event?.id} onSelect={setSelectedFault} detections={detections} />
+    <Timeline axis={axis} start={axis.start} end={axis.end} selectedTime={observation?.t} onSelectTime={selectTime}
+      storageKey={`resilience.${scenario.seed}.${scenario.name}.${scenario.duration}`}>
     {event && truth.severities[event.id] && <Plot times={physicalTimes.slice(0, truth.severities[event.id].length)} values={truth.severities[event.id]}
       title={`${"Applied fault severity"} · ${event.id}`} axis={axis} timeDomain={[axis.start, axis.end]} domain={[0, 1]} selectedTime={observation?.t} onSelectTime={selectTime} />}
     {signal && <>
@@ -135,9 +137,12 @@ export function EvidenceView({ title, simulation, evaluation, busy, exported, on
       </select></label>
       <div className="resilience-legend"><span><i />Physical truth</span><span><i />Delivered measurements</span></div>
       <Plot times={physicalTimes} values={plotted.physical} title={`${signalName(signal)} (${signal.unit})`} axis={axis}
-        color="#8cbfe8" overlays={[{ times: observationTimes, values: plotted.measured, title: "Delivered measurements", color: "#b5ed9a" }]}
+        color="#00877d" overlays={[{ times: observationTimes, values: plotted.measured, title: "Delivered measurements", color: "#0865ce" }]}
         intervals={evaluation?.analysis.intervals} markers={markers} selectedTime={observation?.t} onSelectTime={selectTime}
         timeDomain={[axis.start, axis.end]} />
+    </>}
+    </Timeline>
+    {signal && <>
       <div className="resilience-quality">
         <h3>Observation quality</h3>
         <dl>{[...plotted.quality].map(([state, count]) => <div key={state}><dt>{tr(state)}</dt><dd>{count.toLocaleString("en")}</dd></div>)}</dl>
