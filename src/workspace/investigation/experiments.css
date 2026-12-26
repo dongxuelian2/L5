@@ -1,48 +1,81 @@
-.experiment-workspace { display:grid; grid-template-columns:minmax(0,1fr); min-width:0; gap:22px; }
-.experiment-workspace > * { min-width:0; }
-.experiment-workspace .experiment-nav { position:sticky; top:0; z-index:5; display:flex; flex-direction:row; align-items:center; justify-content:flex-start; flex-wrap:wrap; gap:12px; padding:12px 0; background:#101410; border-bottom:1px solid #3d4936; }
-.experiment-nav button { padding:7px 14px; }
-.experiment-workspace [id^="experiment-"] { scroll-margin-top:76px; }
-.experiment-workspace .ws-page-title,.experiment-workspace .ws-panel { margin:0; }
-.experiment-workspace label { min-width:0; }
-.experiment-workspace fieldset { margin:22px 0; }
-.experiment-workspace textarea { min-height:85px; }
-.experiment-workspace details { margin:14px 0; }
-.experiment-library .ws-inline { margin-top:14px; }
-.experiment-plans { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr)); gap:16px; }
-.experiment-plans fieldset { margin:0; padding:16px; border:1px solid var(--ws-border,#3d4936); }
-.experiment-label-row { display:grid; grid-template-columns:1fr 1fr 1fr auto; gap:12px; align-items:end; margin:12px 0; }
-.experiment-actions { position:sticky; bottom:0; z-index:4; padding:16px 0; border-top:1px solid #3d4936; background:#191f17; margin-top:22px; }
-.experiment-runs { display:grid; gap:12px; margin:20px 0; }
-.experiment-run { border:1px solid #3d4936; padding:16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:18px; }
-.experiment-run>div:first-child { flex:1; min-width:240px; display:grid; gap:7px; }
-.experiment-run progress { width:100%; accent-color:#b5ed9a; height:8px; }
-.experiment-run small,.experiment-results small { display:block; color:#a4af9d; margin:6px 0; overflow-wrap:anywhere; }
-.experiment-results { min-width:1550px; }
-.experiment-results td { max-width:300px; vertical-align:top; overflow-wrap:anywhere; white-space:normal; }
-.experiment-results .ws-link { display:block; margin-top:8px; }
-.experiment-status { color:#e2bc75; }
-.experiment-status.succeeded { color:#b5ed9a; }
-.experiment-status.failed,.experiment-status.interrupted { color:#e9927d; }
-.experiment-comparison { min-width:0; }
-.experiment-comparison>.ws-panel { margin-top:20px; }
-.experiment-lanes { width:100%; min-width:500px; margin:16px 0; }
-.experiment-lanes text { fill:#a4af9d; font-size:11px; }
-.experiment-json { max-height:420px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
+.experiment-workspace { min-width: 0; container-type: inline-size; }
+.experiment-toolbar, .experiment-nav, .experiment-run, .experiment-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.experiment-toolbar { padding-bottom: 10px; border-bottom: 1px solid var(--ws-line); }
+.experiment-toolbar select { flex: 1 1 275px; width: auto; max-width: 465px; }
+.experiment-nav { margin-left: auto; gap: 2px; }
+.experiment-nav button { box-shadow: none; background: transparent; border-color: transparent; }
+.experiment-nav [aria-pressed=true] { background: var(--ws-soft); color: var(--ws-accent); }
+.experiment-workspace .ws-panel { margin: 0; border-top: none; }
+.experiment-workspace :where(textarea) { min-height: 60px; }
+.experiment-workspace details { margin: 0; }
+.experiment-workspace summary, .experiment-workspace :is(h2,h3) { overflow-wrap: anywhere; }
+.experiment-workspace details[open] > summary { color: var(--ws-accent); }
+.experiment-workspace .ws-signal-list { margin-bottom: var(--space); }
+.experiment-plans { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,345px),1fr)); gap: 12px; }
+.experiment-editor :is(fieldset, .ws-form-grid) { margin: 8px 0; }
+.experiment-editor > fieldset > .ws-option-grid { margin-bottom: 0; }
+.experiment-label-row { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 12px; align-items: end; margin: 12px 0; }
+.experiment-actions {
+  position: sticky; bottom: 24px; z-index: 4; padding: 8px 0;
+  border-top: 1px solid var(--ws-line); background: var(--ws-panel); margin-top: 8px;
+}
+.experiment-runs { margin: 8px 0; }
+.experiment-run { padding: 6px 0; border-top: 1px solid var(--ws-line); justify-content: space-between; }
+.experiment-run > div:first-child { flex: 1 1 280px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.experiment-run progress { width: 100%; accent-color: var(--ws-accent); height: 8px; align-self: center; }
+.experiment-run small, .experiment-results small { display: block; color: var(--ws-muted); font-size: 11px; overflow-wrap: anywhere; }
+.experiment-filters .ws-form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%,200px), 1fr)); }
+.experiment-tools { margin: 8px 0; }
+.experiment-tools span { margin-left: auto; }
+.experiment-table { max-height: 36vh; margin: 0; }
+.experiment-results { min-width: 785px; }
+.experiment-results th, .experiment-results td { max-width: 260px; white-space: normal; overflow-wrap: anywhere; }
+.experiment-results td:nth-child(3) { min-width: 93px; }
+.experiment-results :is(th,td):nth-child(n+4) { text-align: right; }
+.experiment-results td[colspan] { max-width: none; }
+.experiment-results td .ws-link { display: block; }
+.experiment-results tr[aria-selected=true] { background: #f0f6ff; }
+.experiment-status { color: #a7530b; }
+.experiment-status.succeeded { color: #087464; }
+.experiment-status.failed, .experiment-status.interrupted { color: var(--ws-danger); }
+.experiment-comparison .ws-section-heading h3 { margin: 0; }
+.experiment-comparison .ws-timeline details { --track-height: 85px; }
+.experiment-comparison .ws-inline input[type=range] { min-width: 150px; }
+.experiment-lanes { width: 100%; min-width: 670px; }
+.experiment-lanes text { fill: var(--ws-muted); font-size: 11px; }
+.experiment-json { max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+@container (max-width: 860px) {
+  .experiment-nav { width: 100%; margin-left: 0; }
+  .experiment-toolbar select { max-width: 100%; }
+}
+@container (max-width: 570px) {
+  .experiment-label-row { grid-template-columns: 1fr 1fr; }
+  .experiment-actions { position: static; }
+  .experiment-toolbar select { flex-basis: 100%; }
+  .experiment-tools span { margin-left: 0; }
+}
 .tep-benchmark table { table-layout:fixed; min-width:1040px; }
 .tep-benchmark th,.tep-benchmark td { white-space:normal; vertical-align:top; overflow-wrap:anywhere; }
 .tep-benchmark th:first-child { width:70px; }
-.tep-benchmark small { display:block; color:#a4af9d; margin-top:8px; font-size:9px; }
-.tep-benchmark td details { font-size:10px; }
+.tep-benchmark small { display:block; color:var(--ws-muted); margin-top:8px; font-size:11.5px; }
+.tep-benchmark td details { font-size:11.5px; }
 .tep-study { min-width:0; }
 .tep-study .tep-fault-matrix { table-layout:fixed; min-width:1300px; }
 .tep-study table:not(.tep-fault-matrix) { min-width:1000px; }
 .tep-study th,.tep-study td { white-space:normal; vertical-align:top; overflow-wrap:anywhere; }
 .tep-study .tep-fault-matrix th:first-child { width:70px; }
-.tep-study .tep-fault-matrix small { display:block; color:#a4af9d; margin:8px 0; }
-.tep-study .tep-fault-matrix td details { font-size:10px; }
+.tep-study .tep-fault-matrix small { display:block; color:var(--ws-muted); margin:8px 0; }
+.tep-study .tep-fault-matrix td details { font-size:11.5px; }
 .tep-study .tep-fault-matrix button { padding:6px 8px; text-align:left; white-space:normal; max-width:100%; }
-.tep-study>section { margin-top:28px; }
+.tep-study>section { margin-top:12px; }
 .tep-study code { overflow-wrap:anywhere; }
-.experiment-report iframe { width:100%; min-height:760px; border:1px solid #3d4936; margin-top:18px; background:white; }
-@media(max-width:800px) { .experiment-label-row { grid-template-columns:1fr 1fr; } .experiment-actions { position:static; } .experiment-lanes { min-width:0; } }
+.experiment-report iframe { width:100%; min-height:760px; border:1px solid var(--ws-line); margin-top:12px; background:white; }
+.tep-workspace > section:first-child { padding-top: 0; border: 0; }
+.tep-workspace .ws-panel { margin-bottom: 0; }
+.tep-workspace .ws-option-grid { max-height: 240px; overflow: auto; gap: 6px 10px; }
+.tep-workspace .ws-option-grid label { padding: 4px; background: var(--ws-bg); }
+.tep-workspace .ws-option-grid label:has(:checked) { background: var(--ws-soft); }
+.tep-workspace .ws-panel > :is(p,label,.ws-inline,button) { margin-block: 7px; }
+.tep-workspace code { overflow-wrap: anywhere; }

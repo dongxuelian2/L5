@@ -213,7 +213,9 @@ export function ResilienceWorkspace({ workspaceId, section, recordId, caseId, on
             <option value="">Choose a simulation</option>{runs.map(item => <option value={item.id} key={item.id}>{item.name} · {dateLabel(item.created_at)}</option>)}
           </select></label>
         </div>
+        <details open={!currentRun}><summary>Scenario and fault settings</summary>
         <ResilienceScenario catalog={catalog} scenario={scenario} onChange={setScenario} base={base} busy={working} onSave={saveScenario} onRun={simulate} saved={!!scenarioId} />
+        </details>
       </> : <>
         <div className="ws-panel resilience-saved"><CampaignList campaigns={campaigns} activeId={activeCampaignId}
           onOpen={id => go(id ? `${route}/campaigns/${id}` : `${route}/campaigns`)} /></div>

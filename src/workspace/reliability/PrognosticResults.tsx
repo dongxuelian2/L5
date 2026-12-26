@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { t as tr } from "../../lib/text";
-import { Plot } from "../Charts";
+import { Plot, Timeline } from "../Charts";
 import { forecastStatus, modelName } from "./prognosticLabels";
 import type { Evaluation, EvaluationGroup, FitResult, Forecast, ForecastStatus, MaintenanceOption } from "./prognosticTypes";
 import { number, timeLabel, type TimeAxis } from "../types";
@@ -53,7 +53,7 @@ const assumptionNames: Record<string, string> = {
   failure_wins_ties: "Failure at the intervention time incurs corrective cost.",
   schedule_grid: "The comparison searches a regular 60-interval schedule grid and includes the selected schedule time.",
 };
-const chartColors = { observations: "#b5ed9a", fitted: "#83cbd6", forecast: "#c0adff", operating: "#8dbfcf", risk: "#e8aa88", cost: "#b5ed9a" };
+const chartColors = { observations: "#0865ce", fitted: "#00877d", forecast: "#8452c8", operating: "#285a74", risk: "#b3540e", cost: "#0865ce" };
 
 function value(n: number | null) { return n == null ? "—" : number(n); }
 function seconds(n: number | null) { return n == null ? "—" : tr("{0} s", { 0: number(n) }); }
@@ -117,8 +117,10 @@ function PrognosticCharts({ result, axis }: { result: FitResult; axis?: TimeAxis
         {[[conditionTitle, chartColors.observations], ["Fitted condition", chartColors.fitted],
           ...(future.length ? [[forecastTitle, chartColors.forecast], [bandTitle, chartColors.forecast]] : []),
           ...(operating.length ? [["Operational threshold", chartColors.operating]] : []),
-          ["Failure threshold", "#e2bc75"]].map(([label, color]) => <span key={label}><i style={{ backgroundColor: color }} />{label}</span>)}
+          ["Failure threshold", "#b3540e"]].map(([label, color]) => <span key={label}><i style={{ backgroundColor: color }} />{label}</span>)}
       </div>
+      <Timeline start={chartDomain[0]} end={chartDomain[1]} axis={historyAxis}
+        storageKey={`condition.${config.datasetId}.${cutoff}`} selectedTime={cursorTime} onSelectTime={t => setCursor(t - cutoff)}>
       <Plot
         times={conditionTimes} values={conditionValues} title={conditionTitle}
         axis={historyAxis} color={chartColors.observations} timeDomain={chartDomain}
@@ -142,7 +144,10 @@ function PrognosticCharts({ result, axis }: { result: FitResult; axis?: TimeAxis
       {hasLoad && <Plot times={times} values={history.map(point => point.load)} axis={historyAxis} timeDomain={chartDomain}
         title={loadSignal ? tr("Recorded operating load ({0})", { 0: loadSignal.unit || loadSignal.name }) : "Recorded operating load"}
         color={chartColors.fitted} selectedTime={cursorTime} onSelectTime={time => setCursor(time - cutoff)} />}
+      </Timeline>
     </section>}
+    {(!!distribution.length || !!scheduled.length) && <Timeline start={0} end={horizon} axis={forecastAxis}
+      storageKey={`risk.${config.datasetId}.${cutoff}`} selectedTime={elapsed} onSelectTime={setCursor}>
     {!!distribution.length && <section className="ws-panel pm-section" aria-labelledby="pm-risk">
       <h2 id="pm-risk">First-passage distribution</h2>
       <p>Cumulative probability of reaching the failure threshold by each time after the cutoff.</p>
@@ -157,6 +162,7 @@ function PrognosticCharts({ result, axis }: { result: FitResult; axis?: TimeAxis
         selectedTime={elapsed <= maintenance.horizon ? elapsed : undefined} onSelectTime={setCursor} color={chartColors.cost}
         threshold={continueOption?.expected_cost} thresholdLabel={"Continue operating"} />
     </section>}
+    </Timeline>}
   </>;
 }
 

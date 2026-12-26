@@ -29,8 +29,9 @@ export function AlgorithmControls({config,onChange}:{config:Config;onChange:(c:C
       <AlgorithmParameters config={config} onChange={onChange} />
     </div>
     {config.algorithm==="adaptive-maxz" && <p className="ws-notice">Experimental: guarded adaptation can absorb a slow fault. Compare with a fixed reference detector.</p>}
+    <details><summary>Coverage, abstention &amp; sensor perturbations</summary>
     <label>Transformation observation policy<select value={config.observationPolicy || "measured"} onChange={e => set("observationPolicy", e.target.value)}><option value="measured">Original observations · processed points do not count toward coverage</option><option value="processed">Include processed values · interpolation and fills count toward coverage</option></select></label>
-    <details><summary>Coverage, abstention &amp; sensor perturbations</summary><div className="ws-form-grid ws-three">
+    <div className="ws-form-grid ws-three">
       <label>Normal fit fraction<input type="number" min={.5} max={.9} step="any" value={config.fitFraction??.7} onChange={e=>set("fitFraction",Number(e.target.value))} /></label>
       <label>Minimum observed fraction<input type="number" min={.000001} max={1} step="any" value={config.minCoverage??.9} onChange={e=>set("minCoverage",Number(e.target.value))} /></label>
       <label>Alarm persistence (samples)<input type="number" min={1} step={1} value={config.persistence??1} onChange={e=>set("persistence",Number(e.target.value))} /></label>

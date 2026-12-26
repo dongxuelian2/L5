@@ -20,6 +20,7 @@ export function LiveWorkspace({ workspaceId, sessionId, onDataset }: {
   const [opened, setOpened] = useState<LiveSession | null>(null);
   const [catalog, setCatalog] = useState<CatalogSignal[]>([]);
   const [mappings, setMappings] = useState<LiveMappingDraft[]>([]);
+  const [configuring, setConfiguring] = useState(false);
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState("");
@@ -98,7 +99,8 @@ export function LiveWorkspace({ workspaceId, sessionId, onDataset }: {
   function saveSession(session: LiveSession) {
     setSessions(current => [session, ...current.filter(item => item.id !== session.id)]);
     setOpened(session);
-    selectSession(session.id);
+    setConfiguring(false);
+    if (window.location.hash.startsWith(`#/${route}`)) selectSession(session.id);
   }
 
   function connect(config: LiveConfig) {
@@ -106,6 +108,7 @@ export function LiveWorkspace({ workspaceId, sessionId, onDataset }: {
       const next = await api<LiveStatus>(`${prefix}/connect`, config);
       if (status?.config?.endpoint !== next.config?.endpoint) setMappings([]);
       setStatus(next);
+      setConfiguring(true);
     });
   }
 
@@ -139,37 +142,34 @@ export function LiveWorkspace({ workspaceId, sessionId, onDataset }: {
       : [...current, { node_id: node.node_id, display_name: node.display_name, unit: node.unit || "", data_type: node.data_type, namespace_uri: node.namespace_uri }]);
   }
 
-  return <>
-    <div className="ws-page-title"><div>
-      <h1>Live data<span className="ws-accent">.</span></h1>
-      <p>Record OPC UA measurements with timestamps and quality. Save a recording as a dataset for analysis.</p>
-    </div></div>
+  const setup = connected && !activeId && (configuring || !selectedId);
+  return <div className="live-workspace">
     {statusError && <p className="ws-error" role="alert">{errorMessage(statusError)}</p>}
     {error && error !== status?.last_error && <p className="ws-error" role="alert">{errorMessage(error)}</p>}
-    {status ? <LiveConnection status={status} busy={busy || Boolean(statusError)} connect={connect} disconnect={() => void disconnect()} stop={() => void stop()} openRecording={() => { if (activeId) selectSession(activeId); }} />
+    {status ? <LiveConnection status={status} busy={busy || Boolean(statusError)} connect={connect} disconnect={() => void disconnect()}
+      stop={() => void stop()} openRecording={activeId && activeId !== selectedId ? () => selectSession(activeId) : undefined} />
       : !statusError && <p role="status">Checking OPC UA connection…</p>}
-    {connected && !activeId && <>
-      <LiveBrowser key={status?.config?.endpoint} prefix={prefix} enabled={!busy && !statusError} mappings={mappings} toggle={toggle} />
-      {catalogError && <p className="ws-error" role="alert">{errorMessage(catalogError)}</p>}
-      <LiveMappings
-        mappings={mappings}
-        catalog={catalog}
-        busy={busy || Boolean(statusError)}
-        update={mapping => setMappings(current => current.map(item => item.node_id === mapping.node_id ? mapping : item))}
-        remove={nodeId => setMappings(current => current.filter(item => item.node_id !== nodeId))}
-        start={name => void start(name)}
-      />
-    </>}
-    <section className="ws-panel live-panel" aria-labelledby="live-recordings-title">
-      <div className="ws-section-heading"><h2 id="live-recordings-title">Acquisition recordings</h2><span className="ws-muted">{sessions.length.toLocaleString("en")}</span></div>
-      {sessionError && <p className="ws-error" role="alert">{errorMessage(sessionError)}</p>}
-      {sessions.length > 0 ? <label>Open a recording
-        <select value={selectedId || ""} onChange={e => selectSession(e.target.value)}>
+    {sessionError && <p className="ws-error" role="alert">{errorMessage(sessionError)}</p>}
+    {!!sessions.length && <div className="live-recordings">
+      <label>Recording
+        <select value={selectedId || ""} onChange={e => { setConfiguring(false); selectSession(e.target.value); }}>
           {!sessions.some(session => session.id === selectedId) && <option value={selectedId || ""} disabled>Choose a recording</option>}
           {sessions.map(session => <option key={session.id} value={session.id}>{session.name} · {tr(`live.session.${session.state}`)} · {sampleDate(session.started_at)}</option>)}
         </select>
-      </label> : !sessionError && <p className="live-hint">Recordings will appear here when acquisition starts.</p>}
-    </section>
-    {selectedSession && <LiveEvidence key={selectedSession.id} prefix={prefix} session={selectedSession} onDataset={onDataset} />}
-  </>;
+      </label>
+      {connected && !activeId && <button onClick={() => setConfiguring(!configuring)} aria-expanded={setup}>{setup ? "Return to recording" : "New recording"}</button>}
+    </div>}
+    {setup && <div className="live-setup">
+      <LiveBrowser key={status?.config?.endpoint} prefix={prefix} enabled={!busy && !statusError} mappings={mappings} toggle={toggle} />
+      <div>
+        {catalogError && <p className="ws-error" role="alert">{errorMessage(catalogError)}</p>}
+        <LiveMappings mappings={mappings} catalog={catalog} busy={busy || Boolean(statusError)}
+          update={mapping => setMappings(current => current.map(item => item.node_id === mapping.node_id ? mapping : item))}
+          remove={nodeId => setMappings(current => current.filter(item => item.node_id !== nodeId))}
+          start={name => void start(name)} />
+      </div>
+    </div>}
+    {selectedSession && !setup && <LiveEvidence key={selectedSession.id} prefix={prefix} session={selectedSession} onDataset={onDataset} />}
+    {!sessions.length && !connected && !sessionError && <p className="live-hint">Connect to an OPC UA server, select variables and start a recording. Acquisition continues while you work in other views.</p>}
+  </div>;
 }

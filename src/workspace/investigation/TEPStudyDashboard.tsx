@@ -2,7 +2,7 @@ import { errorMessage, t as tr } from "../../lib/text";
 import { useEffect, useState } from "react";
 import { api, go, message } from "../api";
 import { algorithms } from "../monitoring/AlgorithmControls";
-import { Plot } from "../Charts";
+import { Plot, Timeline } from "../Charts";
 import { FaultMatrix, MatrixMetric, type StudyCell } from "./TEPBenchmark";
 import { number, type Interval } from "../types";
 import type { DetectionMetrics, Experiment } from "./experimentTypes";
@@ -63,12 +63,12 @@ export function TEPStudyDashboard({ workspaceId, search = "", onChanged }: { wor
     if (fault !== null && algorithm) setCell(study?.cells.find(c => c.configuration === configuration && c.faultNumber === Number(fault) && c.algorithm === algorithm) || null);
   }, [search, study, configuration]);
   const chosenTasks = cell ? study?.tasks.filter(t => cell.taskIds.includes(t.id)) || [] : [];
-  return <section className="ws-panel tep-study" aria-label={"TEP protocol dashboard"}><div className="ws-section-heading"><h2>03 / Expanded benchmark and training robustness</h2><span className="ws-kicker">SAVED RESEARCH</span></div>
+  return <section className="ws-panel tep-study" aria-label={"TEP protocol dashboard"}><div className="ws-section-heading"><h2>Expanded benchmark and training robustness</h2></div>
     <label>Experiment protocol<select disabled={busy} value={protocol} onChange={e => { setProtocol(e.target.value); setSelected(""); setCell(null); setConfiguration("A"); navigate({ protocol: e.target.value, study: "", training: "A" }); }}>{Object.entries(protocols).map(([id,label]) => <option key={id} value={id}>{tr(label)}</option>)}</select></label>
     {protocol === "original" ? <><p>The original eight test trajectories and 72 tasks keep their own experiment and evaluation reference.</p>{originals.length ? originals.map(e => <p key={e.id}><a className="ws-link" href={`#/workspaces/${workspaceId}/experiments/${e.id}`}>{e.name} ↗</a></p>) : <p>Create the original fixed experiment above to inspect this protocol.</p>}</> : <>
       <p>Faults 1–20 × Testing runs 1–3, plus normal Testing runs 1–5.{" "}{protocol.includes("robustness") ? "A: fit/calibration 1/2; B: 3/4; C: 5/6. All three use the same 65 tests and fixed method parameters; 1,755 tasks." : "Fit/calibration: normal Training runs 1/2; 585 tasks."}</p>
       <div className="ws-inline"><button disabled={busy} onClick={() => void create()}>Create declared study experiments</button><button onClick={() => setRefresh(v => v+1)}>Refresh saved results</button></div>
-      <p className="ws-muted">The prepared cache must contain every declared input. Each saved batch can be reviewed and executed in Experiment; completed, failed and unrun tasks remain visible.</p>
+      <p className="ws-muted">The prepared cache must contain every declared input. Review and run each batch in Experiments. Task status includes completed, failed and pending work.</p>
       {matching.length > 0 && <label>Saved study<select value={studyId} onChange={e => { setSelected(e.target.value); navigate({ study: e.target.value }); }}>{matching.map(s => <option key={s.id} value={s.id}>{protocols[protocol as keyof typeof protocols]} · {s.id.slice(0,8)}</option>)}</select></label>}
       {study && <><p>Protocol SHA-256{" "}<code>{study.protocolHash}</code></p><p role="status">{Object.entries(study.statusCounts).map(([s,n]) => `${n} ${s}`).join(" · ")}</p>
         <details><summary>Saved batches and execution status</summary>{study.batches.map(b => <p key={b.experimentId}><a className="ws-link" href={`#/workspaces/${workspaceId}/experiments/${b.experimentId}`}>{b.name} ↗</a> · {tr(b.status)}</p>)}</details>
@@ -95,11 +95,7 @@ function TrainingComparison({ study }: { study: Study }) {
 function Fault3View({ path }: { path: string }) {
   const [run,setRun] = useState("1"), [data,setData] = useState<Control | null>(null), [error,setError] = useState(""), [time,setTime] = useState(167580), [open,setOpen] = useState(false);
   const [window,setWindow] = useState("full");
-  function sliced(times: number[], values: number[]) {
-    const bounds = window === "injection" ? [27000,34200] : window === "late" ? [166500,168660] : [0,172620];
-    const indexes = times.map((t,i) => t >= bounds[0] && t <= bounds[1] ? i : -1).filter(i => i >= 0);
-    return { times: indexes.map(i => times[i]), values: indexes.map(i => values[i]) };
-  }
+  const bounds = window === "injection" ? [27000,34200] : window === "late" ? [166500,168660] : [0,172620];
   useEffect(() => {
     const controller = new AbortController(); setData(null); setError("");
     if (open) api<Control>(`${path}?run=${run}`,undefined,"GET",controller.signal).then(v => { if (!controller.signal.aborted) setData(v); }).catch(e => { if (!controller.signal.aborted) setError(message(e)); });
@@ -108,15 +104,22 @@ function Fault3View({ path }: { path: string }) {
   return <details onToggle={e => setOpen(e.currentTarget.open)} aria-label={"Fault 3 background control"}><summary>Fault 3 · normal-background control and original measurements</summary>
     <label>Fault 3 Testing run<select value={run} onChange={e => setRun(e.target.value)}>{[1,2,3].map(r => <option key={r}>{r}</option>)}</select></label>
     {data && <><p>{tr(data.interpretation)}</p>{data.diagnostics && <p>Raw measurements equal before injection:{" "}{tr(String(data.diagnostics.preInjection.exactlyEqual))}. Equal after injection:{" "}{tr(String(data.diagnostics.postInjection.exactlyEqual))}; maximum original-unit difference{" "}{show(data.diagnostics.postInjection.maxAbsoluteDifference)}.</p>}
-      <label>Fault 3 plot window<select value={window} onChange={e => setWindow(e.target.value)}><option value="full">Full trajectory</option><option value="injection">Around published injection</option><option value="late">Around PR22 late alarm</option></select></label>
-      <p>Green: normal Testing. Orange: fault 3 Testing. Shaded bands: saved fault-3 alarms. Aligning elapsed seconds is an exploratory control.</p>
+      <label>Fault 3 plot window<select value={window} onChange={e => {
+        const next = e.target.value;
+        setWindow(next);
+        if (next === "injection") setTime(data.onset);
+        if (next === "late") setTime(data.targetTime);
+      }}><option value="full">Full trajectory</option><option value="injection">Around published injection</option><option value="late">Around PR22 late alarm</option></select></label>
+      <p>Blue traces show normal operation. Red traces show fault 3. Shading marks saved fault alarms. The comparison uses elapsed simulation time.</p>
       <label>Shared simulation elapsed time (s)<input type="number" min={0} max={172620} step={180} value={time} onChange={e => setTime(Number(e.target.value))} /></label>
-      {data.configurations.map(pair => <div key={pair.configuration}><h4>Configuration{" "}{pair.configuration} · DPCA-Q</h4><Plot title={tr("Normal / fault 3 · DPCA-Q · {0}", {0: pair.configuration})} axis={axis} {...sliced(pair.normal.times,pair.normal.scores)} overlays={[{title:"Fault 3",color:"#e9927d",...sliced(pair.fault.times,pair.fault.scores)}]} threshold={pair.threshold} intervals={pair.fault.intervals} selectedTime={time} onSelectTime={setTime} markers={[{time:data.onset,label:"Published injection"},{time:data.targetTime,label:"PR22 late alarm"}]} />
+      <Timeline axis={axis} start={bounds[0]} end={bounds[1]} storageKey={`tep.${path}.${run}.${window}`} selectedTime={time} onSelectTime={setTime}>
+      {data.configurations.map(pair => <div key={pair.configuration}><h4>Configuration{" "}{pair.configuration} · DPCA-Q</h4><Plot title={tr("Normal / fault 3 · DPCA-Q · {0}", {0: pair.configuration})} axis={axis} times={pair.normal.times} values={pair.normal.scores} overlays={[{title:"Fault 3",color:"#c03f37",times:pair.fault.times,values:pair.fault.scores}]} threshold={pair.threshold} intervals={pair.fault.intervals} markers={[{time:data.onset,label:"Published injection"},{time:data.targetTime,label:"PR22 late alarm"}]} />
         <p>Local score correlation around the PR22 alarm:{" "}{pair.localScoreCorrelation.toFixed(6)}. Normal alarms:{" "}{pair.normal.intervals.map(v => `${v.start}–${v.end} s`).join("; ") || "none"}. Fault 3 alarms:{" "}{pair.fault.intervals.map(v => `${v.start}–${v.end} s`).join("; ") || "none"}.</p>
         <div className="ws-table-scroll"><table><thead><tr><th>Series</th><th>Contributions at 167580 s</th></tr></thead><tbody>{Object.entries(pair.contributionsAtTarget).map(([key,values]) => <tr key={key}><th>{tr(key)}</th><td>{values.map(v => `${v.signal}: ${show(v.value)} (${show(v.fraction*100)}%)`).join(" · ")}</td></tr>)}</tbody></table></div>
         <details><summary>All nine methods at 167580 s</summary><div className="ws-table-scroll"><table><thead><tr><th>Method</th><th>Fault</th><th>Score / threshold</th><th>Ratio</th><th>State</th></tr></thead><tbody>{pair.otherMethodsAtTarget.map(v => <tr key={`${v.algorithm}-${v.faultNumber}`}><th>{algorithms[v.algorithm]}</th><td>{v.faultNumber}</td><td>{show(v.score)} / {show(v.threshold)}</td><td>{show(v.ratio)}</td><td>{tr(v.state)}</td></tr>)}</tbody></table></div></details>
       </div>)}
-      {data.raw.slice(0,6).map(v => <Plot key={v.signal} title={tr("{0} · normal / fault 3 · original measurements", {0: v.signal})} axis={axis} {...sliced(v.times,v.normal)} overlays={[{title:"Fault 3",color:"#e9927d",...sliced(v.times,v.fault)}]} selectedTime={time} onSelectTime={setTime} markers={[{time:data.onset,label:"Published injection"},{time:data.targetTime,label:"PR22 late alarm"}]} />)}
+      {data.raw.slice(0,6).map(v => <Plot key={v.signal} title={tr("{0} · normal / fault 3 · original measurements", {0: v.signal})} axis={axis} times={v.times} values={v.normal} overlays={[{title:"Fault 3",color:"#c03f37",times:v.times,values:v.fault}]} markers={[{time:data.onset,label:"Published injection"},{time:data.targetTime,label:"PR22 late alarm"}]} />)}
+      </Timeline>
       <details><summary>Other normal and fault-3 runs · DPCA-Q peaks</summary><div className="ws-table-scroll"><table><thead><tr><th>Config</th><th>Fault / run</th><th>Peak time</th><th>Peak / threshold</th><th>State at PR22 alarm time</th></tr></thead><tbody>{data.controls.map(c => <tr key={`${c.configuration}-${c.faultNumber}-${c.simulationRun}`}><td>{c.configuration}</td><td>{c.faultNumber} / {c.simulationRun}</td><td>{c.peakTime} s</td><td>{show(c.peakRatio)}</td><td>{tr(c.targetState)}</td></tr>)}</tbody></table></div></details>
     </>}{open && !data && !error && <p role="status">Loading saved models and original measurements…</p>}{error && <p role="alert">{errorMessage(error)}</p>}
   </details>;

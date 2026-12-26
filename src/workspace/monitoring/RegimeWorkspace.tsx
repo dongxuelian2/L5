@@ -12,7 +12,7 @@ import "./regimes.css";
 function EvaluationForm({ model, datasets, busy, onRun }: {
   model: RegimeModel; datasets: Dataset[]; busy: boolean; onRun: (name: string, evaluation: RegimeReference) => void;
 }) {
-  const [name, setName] = useState("");
+  const [name, setName] = useState(() => `${model.name.slice(0, 145)} · evaluation`);
   const refs = model.config.modes.flatMap(mode => [...mode.fit, ...mode.calibration]);
   const reference = model.sources[model.referenceDatasetId];
   const units = new Map(reference.metadata.columns.map(column => [column.name, column.unit ?? ""]));
@@ -133,15 +133,12 @@ export function RegimeWorkspace({ workspaceId, datasets, section, itemId, interv
     finally { if (!controller.signal.aborted) { setBusy(false); active.current = null; } }
   }
   return <div className="regime-workspace">
-    <header className="ws-page-title regime-title"><div>
-      <h1>Operating regime monitoring</h1>
-      <p>Recognize operating modes from process context and compare frozen anomaly detectors on the same timeline.</p>
-    </div>{section && <a className="ws-link" href={`#/${base}`} onClick={() => setInitial(undefined)}>← Regime library</a>}</header>
+    {section && <header className="regime-title"><a className="ws-link" href={`#/${base}`} onClick={() => setInitial(undefined)}>← Regime library</a></header>}
     {error && <p className="ws-error" role="alert">{errorMessage(error)}</p>}
     {!section && <>
       {loadingLibrary && <p role="status">Opening saved regime sessions…</p>}
       {libraryError && <p className="ws-error" role="alert">{errorMessage(libraryError)}</p>}
-      <RegimeLibrary base={base} models={models} runs={runs} datasets={datasets} />
+      {(models.length > 0 || runs.length > 0) && <RegimeLibrary base={base} models={models} runs={runs} datasets={datasets} />}
       <RegimeSetup datasets={datasets} initial={initial} busy={busy} onFit={config => void fit(config)} />
     </>}
     {loadingItem && !shownModel && !shownRun && <p role="status">Opening saved regime session…</p>}

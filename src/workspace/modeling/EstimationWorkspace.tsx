@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { t as tr } from "../../lib/text";
 import { errorMessage } from "../../lib/text";
 import { api, go, message } from "../api";
-import { Plot } from "../Charts";
+import { Plot, Timeline } from "../Charts";
 import { dateLabel, number, type Dataset, type TimeAxis } from "../types";
 import type { Scenario } from "./modelTypes";
 import type { EstimationProps, EstimationRun, EstimationScore, EstimationSummary, Observability } from "./estimationTypes";
@@ -34,27 +34,37 @@ export function EstimationResults({run,onExport,busy}:{run:EstimationRun;onExpor
   const all = run.result.rows;
   const [range,setRange] = useState<[number,number]>([all[0].t,all[all.length-1].t]);
   const [at,setAt] = useState(all[0].t);
-  const rows = all.filter(r=>r.t>=range[0] && r.t<=range[1]);
-  const times = rows.map(r=>r.t);
+  const [hover, setHover] = useState<number | null>(null);
+  const rows = useMemo(() => all.filter(r => r.t >= range[0] && r.t <= range[1]), [all, range]);
+  const times = useMemo(() => rows.map(r => r.t), [rows]);
   const axis:TimeAxis = {kind:"numeric",column:"t",origin:null,start:all[0].t,end:all[all.length-1].t};
-  const sample = rows.find(r=>r.t>=at) || rows[rows.length-1];
-  const select = {selectedTime:at,onSelectTime:setAt,onHoverTime:setAt,timeDomain:range};
+  const inspection = hover ?? at;
+  const index = rows.findIndex(r => r.t >= inspection);
+  const sample = index < 0 ? rows.at(-1) : index && inspection - times[index - 1] <= times[index] - inspection ? rows[index - 1] : rows[index];
+  const tracks = useMemo(() => <>
+    {states.map((key,j)=><div key={key}><Plot times={times} values={rows.map(r=>r.estimate[j])} title={`${sensorNames([key])} · ${"state estimate"} (m)`} axis={axis} bands={[{lower:rows.map(r=>r.lower[j]),upper:rows.map(r=>r.upper[j]),color:"#8452c8",title:"Conditional 95% interval"}]} overlays={[
+      {times,values:rows.map(r=>r.observed[j]),title:"Observation",color:"#00877d",points:true},
+      {times,values:rows.map(r=>r.openLoop[j]),title:"Open-loop model",color:"#b3540e"},
+      {times,values:rows.map(r=>r.prediction[j]),title:"Prior prediction",color:"#586779"}]} />
+      <Plot times={times} values={rows.map(r=>r.innovation[j])} title={`${sensorNames([key])} · ${"Innovation and posterior residual"} (m)`} axis={axis} overlays={[
+        {times,values:rows.map(r=>r.residual[j]),title:"Posterior residual",color:"#00877d"},
+        ...[-1,1].map(sign=>({times,values:rows.map(r=>r.innovationSd[j] == null ? null : sign*1.96*r.innovationSd[j]!),title:`${sign} · ${"Innovation 95% bound"}`,color:"#8452c8"}))]} /></div>)}
+    <Plot times={times} values={rows.map(r=>r.covariance[0][0])} title={"Posterior covariance (m²)"} axis={axis} overlays={[{times,values:rows.map(r=>r.covariance[1][1]),title:"P22",color:"#00877d"},{times,values:rows.map(r=>r.covariance[0][1]),title:"P12",color:"#b3540e"}]} />
+    <Plot times={times} values={rows.map(r=>r.nis)} title={"Normalized innovation squared (NIS)"} axis={axis} overlays={[{times,values:rows.map(r=>r.dof === 1 ? 3.841459 : r.dof === 2 ? 5.991465 : null),title:"Pointwise chi-square 95% bound",color:"#b3540e"}]} />
+  </>, [rows]);
   return <section className="estimation-results"><div className="ws-panel"><div className="ws-inline ws-between"><div><div className="ws-kicker">SAVED ESTIMATION</div><h2>{run.name}</h2><p>{dateLabel(run.createdAt)} · {sensorNames(run.result.sensors)} · {run.result.predictionOnly} prediction-only rows</p></div><button className="ws-primary" disabled={busy} onClick={onExport}>Export estimates as Dataset</button></div>
-      <p>Green: EKF · blue: observations · amber: open-loop · gray: prior prediction · purple: conditional 95% interval. Gaps remain missing.</p>
+      <details><summary>Reading the estimates and uncertainty</summary>
+      <p>Blue shows EKF estimates, teal shows observations, amber shows the open-loop model, and gray shows prior predictions. Purple shading marks the conditional 95% interval.</p>
       <p className="ws-muted">Intervals condition on the assumed model, Q and R. Bias, unmodeled faults, boundary projection and nonlinearities can invalidate Gaussian calibration. NIS has the current measurement dimension (1 or 2); NEES has 2 states. Chi-square expectations assume a correct model and unbiased independent Gaussian disturbances. Time samples are correlated; these are diagnostics, not independent confidence tests.</p>
+      </details>
       {run.result.warnings.map(w=><p className="ws-notice" key={w}>{tr(w === "nonsmooth-flow" ? "Near a dry or equal-level boundary, the filter uses a finite-resolution secant. Local Gaussian uncertainty may be unreliable." : "A negative posterior height was projected to zero. Its covariance is an untruncated Gaussian approximation.")}</p>)}
       <div className="ws-form-grid"><label>Window start (s)<input type="number" value={range[0]} min={axis.start} max={range[1]} onChange={e=>{const v=Number(e.target.value);if(v>=axis.start && v<=range[1])setRange([v,range[1]]);}} /></label><label>Window end (s)<input type="number" value={range[1]} min={range[0]} max={axis.end} onChange={e=>{const v=Number(e.target.value);if(v>=range[0] && v<=axis.end)setRange([range[0],v]);}} /></label></div>
       {sample && <div className="ws-table-scroll"><table><caption>Shared cursor: {fmt(sample.t)} s</caption><thead><tr>{["State","Measured or inferred","Observation","Estimate","Prior prediction","Standard deviation"].map(k=><th key={k}>{tr(k)}</th>)}</tr></thead><tbody>{states.map((k,j)=><tr key={k}><td>{sensorNames([k])}</td><td>{tr(sample.observed[j] == null ? "Inferred at this time" : "Directly measured at this time")}</td><td>{fmt(sample.observed[j])}</td><td>{fmt(sample.estimate[j])}</td><td>{fmt(sample.prediction[j])}</td><td>{fmt(Math.sqrt(sample.covariance[j][j]))}</td></tr>)}</tbody></table></div>}
     </div>
-    {states.map((key,j)=><div key={key}><Plot times={times} values={rows.map(r=>r.estimate[j])} title={`${sensorNames([key])} · ${"state estimate"} (m)`} axis={axis} {...select} bands={[{lower:rows.map(r=>r.lower[j]),upper:rows.map(r=>r.upper[j]),color:"#c5a6ef",title:"Conditional 95% interval"}]} overlays={[
-      {times,values:rows.map(r=>r.observed[j]),title:"Observation",color:"#8cbfe8",points:true},
-      {times,values:rows.map(r=>r.openLoop[j]),title:"Open-loop model",color:"#e2bc75"},
-      {times,values:rows.map(r=>r.prediction[j]),title:"Prior prediction",color:"#a0a99b"}]} />
-      <Plot times={times} values={rows.map(r=>r.innovation[j])} title={`${sensorNames([key])} · ${"Innovation and posterior residual"} (m)`} axis={axis} {...select} overlays={[
-        {times,values:rows.map(r=>r.residual[j]),title:"Posterior residual",color:"#8cbfe8"},
-        ...[-1,1].map(sign=>({times,values:rows.map(r=>r.innovationSd[j] == null ? null : sign*1.96*r.innovationSd[j]!),title:`${sign} · ${"Innovation 95% bound"}`,color:"#c5a6ef"}))]} /></div>)}
-    <Plot times={times} values={rows.map(r=>r.covariance[0][0])} title={"Posterior covariance (m²)"} axis={axis} {...select} overlays={[{times,values:rows.map(r=>r.covariance[1][1]),title:"P22",color:"#8cbfe8"},{times,values:rows.map(r=>r.covariance[0][1]),title:"P12",color:"#e2bc75"}]} />
-    <Plot times={times} values={rows.map(r=>r.nis)} title={"Normalized innovation squared (NIS)"} axis={axis} {...select} overlays={[{times,values:rows.map(r=>r.dof === 1 ? 3.841459 : r.dof === 2 ? 5.991465 : null),title:"Pointwise chi-square 95% bound",color:"#e2bc75"}]} />
+    <Timeline axis={axis} start={axis.start} end={axis.end} storageKey={`estimation.${run.id}`}
+      range={range} onRangeChange={setRange} selectedTime={at} onSelectTime={setAt} onHoverTime={setHover}>
+      {tracks}
+    </Timeline>
     <section className="ws-panel"><h2>Retrospective evaluation</h2><Accuracy score={run.score} />
       <h3>Innovation consistency</h3><p>Mean innovations (m): {run.result.innovationMean.map(fmt).join(" · ")}</p>
       <div className="ws-table-scroll"><table><thead><tr><th>Dimension</th><th>Updates</th><th>Mean NIS / expected</th><th>Within 95% bound</th></tr></thead><tbody>{Object.entries(run.result.innovationConsistency).map(([d,v])=><tr key={d}><td>{d}</td><td>{v.count}</td><td>{fmt(v.meanNIS)} / {v.expectedMean}</td><td>{fmt(v.fraction95*100)}%</td></tr>)}</tbody></table></div>
@@ -81,6 +91,7 @@ export function EstimationWorkspace({workspaceId,datasets,runId,onSaved}:Estimat
   const [model,setModel] = useState(JSON.stringify(nominalModel,null,2)), [point,setPoint] = useState([1.5625,1]), [obs,setObs] = useState<Observability[]>([]);
   const [exported,setExported] = useState<Dataset|null>(null);
   const operation = useRef<AbortController|null>(null);
+  const opened = useRef<string | undefined>(undefined);
   const selected = datasets.find(d=>d.id===datasetId);
   function restore(value:EstimationRun) {
     const s=value.source,c=value.result.config;
@@ -103,10 +114,14 @@ export function EstimationWorkspace({workspaceId,datasets,runId,onSaved}:Estimat
     return ()=>{c.abort();operation.current?.abort();};
   },[workspaceId]);
   useEffect(()=>{
-    operation.current?.abort();setBusy(false);setRun(null);setExported(null);setError("");
+    operation.current?.abort();setBusy(false);
+    // Activity resumes effects when the user returns to an edited run.
+    if (opened.current === runId) return;
+    opened.current = undefined;
+    setRun(null);setExported(null);setError("");setObs([]);
     if(!runId)return;
     const c = new AbortController();operation.current=c;setBusy(true);
-    api<EstimationRun>(`/estimations/${runId}`,undefined,"GET",c.signal).then(value=>{if(!c.signal.aborted){if(value.workspaceId!==workspaceId)throw new Error("Estimation belongs to another Workspace.");setRun(value);restore(value);}})
+    api<EstimationRun>(`/estimations/${runId}`,undefined,"GET",c.signal).then(value=>{if(!c.signal.aborted){if(value.workspaceId!==workspaceId)throw new Error("Estimation belongs to another Workspace.");opened.current = value.id;setRun(value);restore(value);}})
       .catch(e=>{if(!c.signal.aborted)setError(message(e));}).finally(()=>{if(!c.signal.aborted)setBusy(false);});
     return ()=>c.abort();
   },[runId,workspaceId]);
@@ -127,30 +142,43 @@ export function EstimationWorkspace({workspaceId,datasets,runId,onSaved}:Estimat
       const input = source === "dataset" ? {kind:source,datasetId,mapping:Object.fromEntries(Object.entries(mapping).map(([k,v])=>[k,v || null]))} : source === "scenario" ? {kind:source,scenarioId,version:scenarioVersion,...acquisition} : {kind:source,simulation:{...simulationBase,fault,duration,step:simulationBase.step ?? .5,start:Math.min(Number(simulationBase.start ?? 40),duration),seed},...acquisition};
       const next = await api<EstimationRun>(`/workspaces/${workspaceId}/estimations`,{name:name || "Tank state estimation",source:input,model:physical,sensors,knownControls:known,compareSensors:compare,operatingPoint:point,
         config:{initialState:initial,initialTime,maxStep,jacobianStep,initialCovariance:JSON.parse(p),processCovariance:JSON.parse(q),measurementCovariance:JSON.parse(r)}},"POST",c.signal);
-      if(!c.signal.aborted){setRun(next);setRuns(v=>[{id:next.id,name:next.name,created_at:next.createdAt},...v]);setExported(null);go(`workspaces/${workspaceId}/estimations/${next.id}`);}
+      if(!c.signal.aborted){opened.current=next.id;setRun(next);restore(next);setObs([]);setRuns(v=>[{id:next.id,name:next.name,created_at:next.createdAt},...v]);setExported(null);go(`workspaces/${workspaceId}/estimations/${next.id}`);}
     }catch(e){if(!c.signal.aborted)setError(e instanceof SyntaxError ? "Enter valid JSON for the model and covariance matrices." : message(e));}finally{if(!c.signal.aborted)setBusy(false);}
   }
-  return <div className="estimation-workspace"><div className="ws-page-title"><div><div className="ws-kicker">12 / STATE ESTIMATION</div><h1>State estimation &amp; sensor fusion</h1><p>Reconstruct coupled-tank levels from incomplete, asynchronous observations with a causal nonlinear EKF.</p></div></div>
+  return <div className="estimation-workspace">
+    <form onSubmit={e=>{e.preventDefault();void action("run");}}
+      onInvalidCapture={e=>{
+        for (let group = (e.target as HTMLElement).closest("details"); group; group = group.parentElement?.closest("details") ?? null) group.open = true;
+      }}>
+      <div className="estimation-toolbar">
+        <label>Saved estimations<select value={runId || ""} disabled={busy} onChange={e=>go(`workspaces/${workspaceId}/estimations${e.target.value ? `/${e.target.value}` : ""}`)}><option value="">New estimation</option>{runs.map(v=><option value={v.id} key={v.id}>{v.name} · {dateLabel(v.created_at)} · {v.id.slice(0,6)}</option>)}</select></label>
+        <label>Run name<input value={name} disabled={busy} maxLength={160} placeholder="Tank state estimation" onChange={e=>setName(e.target.value)} /></label>
+        <button className="ws-primary" disabled={busy || loading} type="submit">Run estimation and save</button>
+      </div>
     {error && <p className="ws-error" role="alert">{errorMessage(error)}</p>}{(busy || loading) && <p role="status">Computing or opening estimation…</p>}
-    <section className="ws-panel"><label>Saved estimations<select value={runId || ""} disabled={busy} onChange={e=>go(`workspaces/${workspaceId}/estimations${e.target.value ? `/${e.target.value}` : ""}`)}><option value="">New estimation</option>{runs.map(v=><option value={v.id} key={v.id}>{v.name} · {dateLabel(v.created_at)} · {v.id.slice(0,6)}</option>)}</select></label></section>
-    <details className="ws-panel" open={!run}><summary>Configure estimation experiment</summary>
-      <form onSubmit={e=>{e.preventDefault();void action("run");}}><fieldset disabled={busy || loading}><div className="ws-form-grid">
-        <label>Run name<input value={name} maxLength={160} placeholder={"Tank state estimation"} onChange={e=>setName(e.target.value)} /></label>
+    <details className="estimation-settings" open={!run}><summary>Coupled-tank EKF settings</summary>
+      <fieldset disabled={busy || loading}><div className="ws-form-grid">
         <label>Observation source<select value={source} onChange={e=>setSource(e.target.value)}><option value="simulation">Reproducible simulation</option><option value="scenario">Saved tank scenario</option><option value="dataset">Dataset with level measurements</option></select></label>
         {source === "dataset" ? <label>Dataset<select value={datasetId} onChange={e=>{setDatasetId(e.target.value);setMapping({level1:"",level2:"",pumpControl:"",valve:""});setInitialTime(datasets.find(d=>d.id===e.target.value)?.metadata.time.start || 0);}}><option value="">Choose a Dataset</option>{datasets.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label> : source === "scenario" ? <label>Saved tank scenario<select value={scenarioId} onChange={e=>{setScenarioId(e.target.value);setScenarioVersion(scenarios.find(s=>s.id===e.target.value)?.version);}}><option value="">Choose a scenario</option>{scenarios.map(s=><option key={s.id} value={s.id}>{s.name} · v{s.id===scenarioId && scenarioVersion ? scenarioVersion : s.version}</option>)}</select></label> : <>
           <label>Simulated fault<select value={fault} onChange={e=>setFault(e.target.value)}>{["healthy","pump_degradation","valve_restriction","tank_leak","sensor_bias"].map(k=><option key={k} value={k}>{tr({healthy:"Healthy operation",pump_degradation:"Inlet pump degradation",valve_restriction:"Connection valve restriction",tank_leak:"Tank 1 leak",sensor_bias:"Tank 2 level sensor bias"}[k]!)}</option>)}</select></label>
           <label>Duration (s)<input type="number" required min={1} max={3000} value={duration} onChange={e=>setDuration(Number(e.target.value))} /></label><label>Random seed<input type="number" required min={0} max={2147483647} value={seed} onChange={e=>setSeed(Number(e.target.value))} /></label>
         </>}
         {source === "dataset" && ["level1","level2","pumpControl","valve"].map(k=><label key={k}>{tr({level1:"Tank 1 measurement (m)",level2:"Tank 2 measurement (m)",pumpControl:"Known pump command (%)",valve:"Known valve command (0–1)"}[k]!)}<select value={mapping[k]} onChange={e=>setMapping(v=>({...v,[k]:e.target.value}))}><option value="">Unavailable / use nominal control</option>{selected?.metadata.columns.map(col=><option key={col.name}>{col.name}</option>)}</select></label>)}
-        {source !== "dataset" && <>{states.map((k,j)=><label key={`${k}noise`}>{sensorNames([k])} · noise SD (m)<input type="number" required min={0} max={1} step="any" value={noise[j]} onChange={e=>setNoise(noise.map((v,i)=>i===j ? Number(e.target.value) : v))} /></label>)}{states.map((k,j)=><label key={`${k}rate`}>{sensorNames([k])} · sample every N base ticks<input type="number" required min={1} max={100} value={every[j]} onChange={e=>setEvery(every.map((v,i)=>i===j ? Number(e.target.value) : v))} /></label>)}<label>Sensor dropout probability<input type="number" required min={0} max={1} step="any" value={dropout} onChange={e=>setDropout(Number(e.target.value))} /></label><label className="estimation-check"><input type="checkbox" checked={irregular} onChange={e=>setIrregular(e.target.checked)} />Irregular observation timestamps</label></>}
       </div>
-      <p className="ws-muted">Measurements must be in meters; timestamps in dataset seconds. Pump commands use percent, valves use fractions. Only original observations are assimilated; derived or interpolated samples are excluded. Unknown controls use the explicit nominal model.</p>
+      {source === "dataset" && <p className="ws-muted">Use original observations in meters and timestamps in seconds. Pump commands use percent and valve commands use fractions. The filter excludes derived and interpolated samples and uses nominal values for unknown controls.</p>}
       <div className="ws-inline">{states.map(k=><label className="estimation-check" key={k}><input type="checkbox" checked={sensors.includes(k)} onChange={()=>toggle(sensors,k,setSensors)} />Observe {sensorNames([k])}</label>)}{["pumpControl","valve"].map(k=><label className="estimation-check" key={k}><input type="checkbox" checked={known.includes(k)} onChange={()=>toggle(known,k,setKnown)} />{tr(k==="pumpControl" ? "Use known pump commands" : "Use known valve commands")}</label>)}<label className="estimation-check"><input type="checkbox" checked={compare} onChange={e=>setCompare(e.target.checked)} />Compare both / single / no sensors</label></div>
       <div className="ws-form-grid">{states.map((k,j)=><label key={k}>{sensorNames([k])} · initial estimate (m)<input type="number" required min={0} max={100} step="any" value={initial[j]} onChange={e=>setInitial(initial.map((v,i)=>i===j ? Number(e.target.value) : v))} /></label>)}<label>Initial time (s)<input type="number" required min={0} step="any" value={initialTime} onChange={e=>setInitialTime(Number(e.target.value))} /></label><label>Maximum integration step (s)<input type="number" required min={.005} max={.25} step="any" value={maxStep} onChange={e=>setMaxStep(Number(e.target.value))} /></label></div>
-      <div className="ws-form-grid">{[["P0 · initial covariance (m²)",p,setP],["Q · process spectral density (m²/s)",q,setQ],["R · measurement covariance (m²)",r,setR]].map(([label,value,set])=><label key={String(label)}>{tr(String(label))}<textarea value={String(value)} rows={3} onChange={e=>(set as (v:string)=>void)(e.target.value)} /></label>)}</div>
+      {source !== "dataset" && <details>
+        <summary>Observation noise and sampling <span>{every.join(" / ")} ticks · {fmt(dropout*100)}% dropout</span></summary>
+        <div className="ws-three">{states.map((k,j)=><label key={`${k}noise`}>{sensorNames([k])} · noise SD (m)<input type="number" required min={0} max={1} step="any" value={noise[j]} onChange={e=>setNoise(noise.map((v,i)=>i===j ? Number(e.target.value) : v))} /></label>)}{states.map((k,j)=><label key={`${k}rate`}>{sensorNames([k])} · sample every N base ticks<input type="number" required min={1} max={100} value={every[j]} onChange={e=>setEvery(every.map((v,i)=>i===j ? Number(e.target.value) : v))} /></label>)}<label>Sensor dropout probability<input type="number" required min={0} max={1} step="any" value={dropout} onChange={e=>setDropout(Number(e.target.value))} /></label><label className="estimation-check"><input type="checkbox" checked={irregular} onChange={e=>setIrregular(e.target.checked)} />Irregular observation timestamps</label></div>
+      </details>}
+      <details><summary>Covariance matrices <span>P0 · Q · R</span></summary>
+      <div className="ws-three">{[["P0 · initial covariance (m²)",p,setP],["Q · process spectral density (m²/s)",q,setQ],["R · measurement covariance (m²)",r,setR]].map(([label,value,set])=><label key={String(label)}>{tr(String(label))}<textarea value={String(value)} rows={3} onChange={e=>(set as (v:string)=>void)(e.target.value)} /></label>)}</div>
+      </details>
       <details><summary>Assumed physical model and operating point</summary><p>Edit physical parameters to study mismatch. These assumptions are independent of the simulator fault and hidden initial state. A zero valve opening represents disconnected tanks.</p><textarea aria-label={"Assumed physical model"} className="estimation-model" rows={12} value={model} onChange={e=>setModel(e.target.value)} /><div className="ws-form-grid">{states.map((k,j)=><label key={k}>{sensorNames([k])} · operating point (m)<input type="number" required min={0} max={100} step="any" value={point[j]} onChange={e=>setPoint(point.map((v,i)=>i===j ? Number(e.target.value) : v))} /></label>)}</div><label>Jacobian difference step (m)<input type="number" required min={1e-7} max={1e-3} step="any" value={jacobianStep} onChange={e=>setJacobianStep(Number(e.target.value))} /></label><button type="button" onClick={()=>void action("observability")}>Analyze local observability</button></details>
-      <div className="ws-inline"><button className="ws-primary" type="submit">Run estimation and save</button></div></fieldset></form>
+      </fieldset>
     </details>
+    </form>
     {obs.length > 0 && <ObservabilityTable values={obs} />}
     {exported && <p className="ws-notice">Estimates saved as Dataset: <a className="ws-link" href={`#/workspaces/${workspaceId}/datasets/${exported.id}`}>{exported.name} ↗</a></p>}
     {run && <EstimationResults key={run.id} run={run} busy={busy} onExport={()=>void action("export")} />}

@@ -1,30 +1,41 @@
-.health-workspace { display: grid; gap: 24px; }
+.health-workspace, .health-workspace form, .health-result { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
 .health-workspace .ws-panel { margin: 0; }
-.health-workspace form, .health-result { display: grid; gap: 20px; }
-.health-workspace label { display: grid; gap: 7px; }
-.health-workspace summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
-.health-workspace fieldset { min-width: 0; border: 1px solid #384133; padding: 16px; }
-.health-workspace legend { padding: 0 6px; color: #b5ed9a; }
-.health-signals { display: flex; flex-wrap: wrap; gap: 16px; }
-.health-workspace .health-signals label, .health-workspace .health-confirm { display: flex; gap: 8px; align-items: center; }
+.health-workspace label { display: grid; gap: 3px; min-width: 0; }
+.health-workspace summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
+.health-workspace fieldset { margin: 0; min-width: 0; border: 0; padding: 0; }
+.health-workspace legend { padding: 0 0 4px; font-weight: 600; }
+.health-workspace .ws-error { position: sticky; top: 46px; z-index: 8; background: var(--ws-panel); }
+.health-sources { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin-bottom: 10px; }
+.health-sources label { flex: 1 1 240px; max-width: 430px; }
+.health-sources a { padding: 5px 0; }
+.health-signals { display: flex; flex-wrap: wrap; gap: 5px 15px; max-height: 110px; overflow: auto; }
+.health-workspace .health-signals label, .health-workspace .health-confirm { display: flex; gap: 6px; align-items: center; overflow-wrap: anywhere; }
 .health-workspace input[type=checkbox] { width: auto; }
-.health-workspace .ws-form-grid { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
-.health-links { flex-wrap: wrap; }
-.health-links label { min-width: 250px; }
-.health-model { padding: 12px; background: #171e17; }
-.health-relationship { flex-wrap: wrap; margin-bottom: 12px; }
+.health-workspace .ws-form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%,190px), 1fr)); }
+.health-workspace .health-preview { width: min(32vw, 230px); min-height: 24px; height: 24px; }
+.health-ranges { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 8px 22px; }
+.health-ranges fieldset { display: flex; align-items: end; gap: 8px; }
+.health-ranges legend::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; background: #00877d; }
+.health-ranges fieldset + fieldset legend::before { background: #0865ce; }
+.health-ranges label { flex: 1; }
+.health-ranges button { white-space: nowrap; }
+.health-advanced { border-top: 1px solid var(--ws-line); }
+.health-advanced > :is(fieldset,label,div) { margin: 5px 0 10px; }
+.health-model { padding: 8px 0; }
+.health-relationship { flex-wrap: wrap; margin-bottom: 8px; }
+.health-relationship :is(label,select) { flex: 1 1 175px; }
 .health-result .ws-panel { overflow: hidden; }
-.health-episodes { display: flex; flex-wrap: wrap; gap: 10px; }
-.health-episodes button[aria-pressed=true] { border-color: #b5ed9a; color: #b5ed9a; }
+.health-episodes { display: flex; flex-wrap: wrap; gap: 5px; max-height: 108px; overflow: auto; }
+.health-episodes button[aria-pressed=true] { border-color: var(--ws-accent); color: var(--ws-accent); }
 .health-table { overflow-x: auto; }
 .health-table table { width: 100%; border-collapse: collapse; text-align: left; }
-.health-table td, .health-table th { padding: 12px; border-bottom: 1px solid #384133; vertical-align: top; }
+.health-table td, .health-table th { padding: 6px 8px; border-bottom: 1px solid var(--ws-line); vertical-align: top; }
 .health-evidence { display: grid; gap: 6px; font-size: .85rem; }
 .health-evidence div { display: flex; flex-wrap: wrap; gap: 8px; }
-.health-evidence dt { color: #aab3a3; }
+.health-evidence dt { color: var(--ws-muted); }
 .health-evidence dd { margin: 0; overflow-wrap: anywhere; }
-.health-legend { color: #b5ed9a; display: flex; gap: 18px; }
-.health-legend span { color: #8cbfe8; }
+.health-legend { color: var(--ws-accent); display: flex; gap:12px; }
+.health-legend span { color: #00877d; }
 .health-readout { flex-wrap: wrap; font-family: 'IBM Plex Mono', monospace; font-size: .85rem; }
 .health-digest { overflow-wrap: anywhere; }
 .health-workspace pre { white-space: pre-wrap; overflow-wrap: anywhere; }

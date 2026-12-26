@@ -1,36 +1,78 @@
-.reach-workspace { display: grid; gap: 18px; }
-.reach-heading h1 { margin: 0 0 8px; }
-.reach-heading p { max-width: 78ch; margin: 0; color: #a5b0a9; }
-.reach-layout { display: grid; grid-template-columns: minmax(290px, 1fr) minmax(340px, 1.4fr); gap: 16px; align-items: start; }
-.reach-panel { padding: 18px; min-width: 0; border: 1px solid #36413c; border-radius: 8px; background: #1a211f; }
-.reach-panel h2 { color: #eef2eb; margin: 0 0 12px; font-size: 1.05rem; }
-.reach-panel fieldset { min-width: 0; border: 1px solid #36413c; border-radius: 4px; margin: 0; padding: 10px; }
-.reach-panel fieldset.reach-controls { display: grid; align-items: start; gap: 12px; border: 0; padding: 0; }
-.reach-panel fieldset.reach-controls > button { justify-self: start; }
-.reach-panel .ws-form-grid { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; }
-.reach-panel label { display: grid; gap: 4px; min-width: 0; }
-.reach-panel label :is(input, select) { width: 100%; min-width: 0; }
-.reach-panel details { padding: 10px 0 0; border-top: 1px solid #36413c; }
-.reach-panel summary { cursor: pointer; margin-bottom: 10px; color: #dde9df; }
-.reach-regions, .reach-checks { display: grid; gap: 8px; }
-.reach-checks label { display: block; }
-.reach-checks input[type="checkbox"] { width: auto; margin-right: .4em; }
-.reach-checks small { color: #a5b0a9; }
-.reach-map { margin: 0; }
-.reach-map svg { display: block; width: 100%; height: auto; cursor: crosshair; }
-.reach-map svg text { font-size: 12px; fill: #d3ded6; font-family: inherit; }
-.reach-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: .78rem; }
+.reach-workspace { min-width: 0; font-variant-numeric: tabular-nums; }
+.reach-workspace fieldset { min-width: 0; border: 0; margin: 0; padding: 0; }
+.reach-workspace .reach-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+.reach-toolbar > select { width: auto; flex: 1 1 180px; max-width: 350px; }
+.reach-toolbar > .ws-inline { flex: 1 1 285px; max-width: 390px; margin-left: auto; gap: 6px; }
+.reach-toolbar button[data-secondary=true], .reach-toolbar button:disabled {
+  color: var(--ws-text); background: white; border-color: var(--ws-line);
+}
+.reach-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(320px, 32vw, 445px);
+  align-items: start;
+  gap: var(--space);
+  border-block: 1px solid var(--ws-line);
+  margin: var(--space) 0;
+}
+.reach-layout > *, .reach-panel { min-width: 0; }
+.reach-inspector { padding: 8px 0 0 var(--space); border-left: 1px solid var(--ws-line); }
+.reach-panel h2 { margin: 0 0 8px; }
+.reach-workspace details { margin: 0; }
+.reach-workspace .reach-settings { border: 0; }
+.reach-workspace .ws-form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 8px;
+}
+.reach-settings details .ws-form-grid { grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr)); }
+.reach-settings .reach-regions .ws-form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.reach-settings legend { font-weight: 500; padding: 0 0 4px; }
+.reach-settings .reach-controls > label { margin-bottom: 10px; }
+.reach-checks { display: grid; gap: 5px; }
+.reach-checks small { color: var(--ws-muted); }
+.reach-map { margin: 0 0 6px; }
+.reach-map svg {
+  display: block;
+  width: min(100%, clamp(410px, 59dvh, 640px));
+  height: auto;
+  margin: auto;
+  cursor: crosshair;
+}
+.reach-map svg text { font-size: 12px; fill: var(--ws-text); font-family: inherit; }
+.reach-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 11.5px; margin-bottom: 6px; }
 .reach-legend span { display: flex; align-items: center; gap: 5px; }
-.reach-legend i { width: 12px; height: 12px; display: inline-block; border: 1px solid #68716b; }
-.reach-hatch { background: repeating-linear-gradient(135deg,#afb5b0 0 2px,#343b37 2px 5px); }
-.reach-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 10px; }
-.reach-metrics div { padding-top: 6px; border-top: 1px solid #36413c; }
-.reach-metrics dt { color: #bac8bf; font-size: .78rem; }
-.reach-metrics dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
-.reach-placeholder { min-height: 320px; display: grid; place-items: center; text-align: center; color: #a5b0a9; }
-.reach-table { overflow-x: auto; }
-.reach-table table { width: 100%; border-collapse: collapse; text-align: left; }
-.reach-table :is(th, td) { padding: 6px 8px; border-bottom: 1px solid #36413c; }
-.reach-table tr[data-active="true"] { background: #253530; }
-.reach-commands { max-height: 300px; overflow: auto; }
-@media (max-width: 1050px) { .reach-layout { grid-template-columns: 1fr; } }
+.reach-legend i { width: 11px; height: 11px; display: inline-block; }
+.reach-hatch { background: repeating-linear-gradient(135deg, var(--ws-text) 0 1px, var(--ws-line) 1px 5px); }
+.reach-limits { margin: 18px 0; border-top: 1px solid var(--ws-line); }
+.reach-gauge { height: 14px; position: relative; margin: 9px 0 4px; background: var(--ws-bg); }
+.reach-gauge i { position: absolute; height: 100%; }
+.reach-safe { background-color: #8ac6a4; }
+.reach-target { background-color: #d0b66e; }
+.reach-legend b, .reach-gauge b { background: var(--ws-text); width: 2px; height: 13px; }
+.reach-gauge b { position: absolute; top: -4px; height: 22px; }
+.reach-limits > div { margin: var(--space) 0; }
+.reach-metrics { margin: 9px 0; }
+.reach-metrics div { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--ws-line); }
+.reach-metrics dt { color: var(--ws-muted); }
+.reach-metrics dd { margin: 0; text-align: right; font-weight: 500; }
+.reach-workspace .reach-inspector details { border: 0; }
+.reach-table { width: 100%; overflow-x: auto; margin: 8px 0; }
+.reach-table tr[data-active=true] td, .reach-table tr[data-active=true] th { background: var(--ws-soft); }
+.reach-table button.ws-outlined { border: 0; background: none; padding: 2px 0; color: var(--ws-accent); min-height: 22px; }
+.reach-commands { max-height: 260px; overflow: auto; }
+.reach-panel a { color: var(--ws-accent); }
+.reach-panel > .reach-controls:last-child { margin-block: var(--space); }
+@media (max-width: 1080px) {
+  .reach-settings .reach-regions .ws-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 870px) {
+  .reach-layout { grid-template-columns: minmax(0, 1fr); }
+  .reach-inspector { border: 0; padding-left: 0; }
+  .reach-toolbar > .ws-inline { margin-left: 0; }
+}

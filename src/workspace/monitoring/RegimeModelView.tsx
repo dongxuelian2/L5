@@ -58,4 +58,4 @@ export function RegimeModelView({ model, datasets }: { model: RegimeModel; datas
   </section>;
 }
 
-export const regimeColors = ["#b5ed9a", "#8cbfe8", "#c6a5e0", "#e4bb75", "#80cfbe", "#f3a8a0", "#d3d982", "#9caae5"];
+export const regimeColors = ["#0865ce", "#00877d", "#8452c8", "#b3540e", "#22754c", "#c03f37", "#737215", "#6761bc"];

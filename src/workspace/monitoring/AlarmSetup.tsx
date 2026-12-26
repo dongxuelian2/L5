@@ -30,8 +30,8 @@ export function AlarmSetup({ datasets, jobs, basedOn, busy, onCreate, onCancel }
   datasets: Dataset[]; jobs: Job[]; basedOn: AlarmSession | null; busy: boolean;
   onCreate: (name: string, analysisIds: string[], policy: AlarmPolicy) => void; onCancel: () => void;
 }) {
-  const [name, setName] = useState("");
-  const [selected, setSelected] = useState(basedOn?.analysisIds.filter(id => jobs.some(job => job.id === id)) || []);
+  const [name, setName] = useState(() => (basedOn ? basedOn.name + " · regrouped" : jobs.length === 1 ? jobs[0].name + " · alarms" : "Alarm review").slice(0, 160));
+  const [selected, setSelected] = useState(basedOn?.analysisIds.filter(id => jobs.some(job => job.id === id)) || (jobs.length === 1 ? [jobs[0].id] : []));
   const [policy, setPolicy] = useState(basedOn?.policy || defaultAlarmPolicy);
   const [numbers, setNumbers] = useState(() => Object.fromEntries(policyFields.map(({ key }) => [key, String(policy[key] ?? "")])));
   const [search, setSearch] = useState("");

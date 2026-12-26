@@ -21,7 +21,7 @@ export function LiveConnection({ status, busy, connect, disconnect, stop, openRe
   connect: (config: LiveConfig) => Promise<void>;
   disconnect: () => void;
   stop: () => void;
-  openRecording: () => void;
+  openRecording?: () => void;
 }) {
   const [form, setForm] = useState<LiveConfig>(() => ({ ...defaults, ...status.config }));
   const connected = status.connection_state === "connected";
@@ -73,7 +73,7 @@ export function LiveConnection({ status, busy, connect, disconnect, stop, openRe
       <div className="ws-inline live-actions">
         {active ? <>
           <button className="ws-primary" type="button" onClick={stop} disabled={busy}>Stop and save recording</button>
-          <button className="ws-outlined" type="button" onClick={openRecording}>View active recording</button>
+          {openRecording && <button className="ws-outlined" type="button" onClick={openRecording}>View active recording</button>}
         </> : <button className="ws-outlined" type="button" onClick={disconnect} disabled={busy}>Disconnect</button>}
       </div>
     </> : <form onSubmit={e => void submit(e)} autoComplete="off">
@@ -220,7 +220,7 @@ export function LiveMappings({ mappings, catalog, busy, update, remove, start }:
   remove: (nodeId: string) => void;
   start: (name: string) => void;
 }) {
-  const [name, setName] = useState("");
+  const [name, setName] = useState(() => `OPC UA · ${new Date().toISOString().slice(11, 19)} UTC`);
   function submit(e: FormEvent) {
     e.preventDefault();
     if (name.trim()) start(name.trim());
@@ -228,11 +228,16 @@ export function LiveMappings({ mappings, catalog, busy, update, remove, start }:
   return <form className="ws-panel live-panel" onSubmit={submit} aria-labelledby="live-mapping-title">
     <div className="ws-section-heading"><h2 id="live-mapping-title">Signal mappings</h2><span className="ws-muted">{tr("{0} selected", {0: mappings.length})}</span></div>
     {mappings.length ? <>
-      <p className="ws-muted">Assign each node an existing signal or let L5 assign a stable identity. Mappings are saved with the recording.</p>
-      <div className="live-mappings">{mappings.map(mapping => <fieldset key={mapping.node_id}>
-        <legend>{mapping.node_id}</legend>
+      <div className="live-record-form">
+        <label>Recording name<input value={name} onChange={e => setName(e.target.value)} required maxLength={160} placeholder={"e.g. Tank system startup"} /></label>
+        <button className="ws-primary" disabled={busy || !name.trim()}>Start acquisition</button>
+      </div>
+      <p className="ws-muted">Each node receives a stable signal ID. Expand a mapping to assign an existing signal.</p>
+      <div className="live-mappings">{mappings.map(mapping => <details key={mapping.node_id}>
+        <summary>{mapping.display_name} <span className="ws-muted">{mapping.unit} · {mapping.data_type}</span></summary>
+        <code>{mapping.node_id}</code>
         <div className="ws-form-grid">
-          <label>Display name<input value={mapping.display_name} onChange={e => update({ ...mapping, display_name: e.target.value })} maxLength={160} required /></label>
+          <label>Display name<input value={mapping.display_name} onInvalid={e => { e.currentTarget.closest("details")!.open = true; }} onChange={e => update({ ...mapping, display_name: e.target.value })} maxLength={160} required /></label>
           <label>Engineering unit<input value={mapping.unit} onChange={e => update({ ...mapping, unit: e.target.value })} maxLength={160} /></label>
           <label>L5 signal<select value={mapping.signal_id || ""} onChange={e => {
             const signal = catalog.find(item => item.id === e.target.value);
@@ -241,13 +246,9 @@ export function LiveMappings({ mappings, catalog, busy, update, remove, start }:
             <option value="">Assign a live signal identity</option>
             {catalog.map(signal => <option key={signal.id} value={signal.id} disabled={mappings.some(other => other.node_id !== mapping.node_id && other.signal_id === signal.id)}>{signalLabel(signal)} · {signal.datasetName}</option>)}
           </select></label>
-          <div className="live-mapping-actions"><span className="ws-muted">{mapping.data_type || "Unknown"}</span><button className="ws-outlined" type="button" onClick={() => remove(mapping.node_id)}>Remove</button></div>
+          <div className="live-mapping-actions"><span className="ws-muted">{mapping.data_type || "Unknown"}</span><button className="ws-outlined" type="button" disabled={busy} onClick={() => remove(mapping.node_id)}>Remove</button></div>
         </div>
-      </fieldset>)}</div>
-      <div className="live-record-form">
-        <label>Recording name<input value={name} onChange={e => setName(e.target.value)} required maxLength={160} placeholder={"e.g. Tank system startup"} /></label>
-        <button className="ws-primary" disabled={busy || !name.trim()}>Start acquisition</button>
-      </div>
+      </details>)}</div>
     </> : <p className="live-hint">Choose Monitor on each variable you want to record.</p>}
   </form>;
 }

@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { t as tr } from "../../lib/text";
 import { downloadFile } from "../../lib/download";
-import { Plot } from "../Charts";
+import { Plot, Timeline } from "../Charts";
 import { IncidentLinkDialog } from "../investigation/IncidentLinkDialog";
 import { modeLabel, RegimeModelView, regimeColors } from "./RegimeModelView";
 import type { RegimeApproach, RegimeDecision, RegimeRun, RegimeStatus, RegimeTransition } from "./regimeTypes";
@@ -9,9 +9,9 @@ import { namedSignal, number, timeLabel, type TimeAxis } from "../types";
 
 const approaches: RegimeApproach[] = ["regime", "global", "single"];
 const approachLabels: Record<RegimeApproach, string> = { regime: "Regime-aware", global: "Global detector", single: "Single-mode detector" };
-const approachColors: Record<RegimeApproach, string> = { regime: "#b5ed9a", global: "#8cbfe8", single: "#c6a5e0" };
+const approachColors: Record<RegimeApproach, string> = { regime: "#0865ce", global: "#00877d", single: "#8452c8" };
 const statusLabels: Record<RegimeStatus, string> = { normal: "Normal", transition: "Transition", abnormal: "Abnormal", unknown: "Unknown" };
-const statusColors: Record<RegimeStatus, string> = { normal: "#79a46a", transition: "#e4bb75", abnormal: "#e9927d", unknown: "#84918d" };
+const statusColors: Record<RegimeStatus, string> = { normal: "#22754c", transition: "#b3540e", abnormal: "#c03f37", unknown: "#586779" };
 const outcomeLabels: Record<RegimeTransition["outcome"], string> = { confirmed: "Confirmed change", transient: "Transient candidate", pending: "Pending at window end" };
 
 function nearestIndex(times: number[], target: number) {
@@ -77,33 +77,34 @@ function ModeTimeline({ run, rows, axis, selected, onSelectTime }: {
   run: RegimeRun; rows: RegimeDecision[]; axis: TimeAxis; selected: number; onSelectTime: (time: number) => void;
 }) {
   const [first, last] = [rows[0].time, rows[rows.length - 1].time];
-  const x = (time: number) => 76 + (time - first) * 866 / (last - first || 1);
+  const x = (time: number) => (time - first) * 1000 / (last - first || 1);
   const modeColors = useMemo(() => new Map(run.model.config.modes.map((mode, i) => [mode.id, regimeColors[i % regimeColors.length]])), [run.model]);
   const tracks = useMemo(() => {
     const modeBands = bands(rows, row => {
       const id = row.mode;
-      return { key: id ? `mode:${id}` : "unconfirmed", label: id ? modeLabel(run.model, id) : "Unconfirmed mode", color: modeColors.get(id ?? "") ?? "#4c5953" };
+      return { key: id ? `mode:${id}` : "unconfirmed", label: id ? modeLabel(run.model, id) : "Unconfirmed mode", color: modeColors.get(id ?? "") ?? "#91a3b5" };
     }, run.gapThreshold);
     const stateBands = bands(rows, row => ({ key: row.status, color: statusColors[row.status], label: tr(statusLabels[row.status]) }), run.gapThreshold);
     return [modeBands, stateBands];
   }, [rows, run, modeColors]);
   return <div className="regime-mode-timeline">
     <div className="regime-legend">{run.model.config.modes.map(mode => <span key={mode.id}><i className="regime-swatch" style={{ background: modeColors.get(mode.id) }} />{mode.label}</span>)}<span><i className="regime-swatch regime-unconfirmed" />Unconfirmed mode</span></div>
-    <svg viewBox="0 0 960 82" role="img" aria-label={"Recognized modes and monitoring status over time"} onClick={e => {
+    <div className="regime-ribbons">
+      <div><span>Mode</span><span>Status</span></div>
+      <svg viewBox="0 0 1000 40" preserveAspectRatio="none" role="img" aria-label="Recognized modes and monitoring status over time" onClick={e => {
       const rect = e.currentTarget.getBoundingClientRect();
       if (rect.width > 0) {
-        const proportion = ((e.clientX - rect.left) * 960 / rect.width - 76) / 866;
+        const proportion = (e.clientX - rect.left) / rect.width;
         onSelectTime(first + Math.max(0, Math.min(1, proportion)) * (last - first));
       }
     }}>
-      <text x="2" y="22">Mode</text><text x="2" y="50">Status</text>
       {tracks.map((track, lane) => <g key={lane}>
-        <rect x="76" y={8 + lane * 28} width="866" height="20" rx="2" fill="#1b231b" />
-        {track.map((band, i) => <rect key={i} x={x(band.start)} y={8 + lane * 28} width={Math.max(1, x(band.end) - x(band.start))} height="20" fill={band.color}><title>{band.label} · {timeLabel(axis, band.start)} – {timeLabel(axis, band.end)}</title></rect>)}
+        <rect x="0" y={2 + lane * 20} width="1000" height="16" fill="#f4f6f9" />
+        {track.map((band, i) => <rect key={i} x={x(band.start)} y={2 + lane * 20} width={Math.max(1, x(band.end) - x(band.start))} height="16" fill={band.color}><title>{band.label} · {timeLabel(axis, band.start)} – {timeLabel(axis, band.end)}</title></rect>)}
       </g>)}
-      <line x1={x(selected)} x2={x(selected)} y1="4" y2="60" stroke="#f9f6e8" strokeWidth="2" strokeDasharray="3 2" />
-      <text x="76" y="75">{timeLabel(axis, first)}</text><text x="942" y="75" textAnchor="end">{timeLabel(axis, last)}</text>
-    </svg>
+      <line x1={x(selected)} x2={x(selected)} y1="0" y2="40" stroke="#17283c" strokeWidth="2" strokeDasharray="3 2" vectorEffect="non-scaling-stroke" />
+      </svg>
+    </div>
     <div className="regime-legend">{(Object.keys(statusColors) as RegimeStatus[]).map(status => <span key={status}><i className="regime-swatch" style={{ background: statusColors[status] }} />{tr(statusLabels[status])}</span>)}</div>
   </div>;
 }
@@ -229,7 +230,7 @@ export function RegimeResult({ run, workspaceId, initialIntervalIndex }: { run: 
       <div className="regime-heading"><h2>Synchronized monitoring history</h2>
         {zoomed && <button className="ws-outlined" type="button" onClick={() => { setWindow([0, times.length - 1]); setFocusedTransition(null); }}>Show full evaluation window</button>}
       </div>
-      <ModeTimeline run={run} rows={visibleRows} axis={axis} selected={selectedTime} onSelectTime={chooseTime} />
+      <div className="regime-controls">
       <div className="regime-cursor">
         <label>Observation cursor<input type="range" min={left} max={right} step={1} value={selected} onChange={e => setSelected(Number(e.target.value))} /></label>
         <output aria-live="polite">{timeLabel(axis, selectedTime)} · {tr("Sample {0}", { 0: (selected + 1).toLocaleString("en") })}</output>
@@ -238,12 +239,22 @@ export function RegimeResult({ run, workspaceId, initialIntervalIndex }: { run: 
         <label>Process signal<select value={signal} onChange={e => setSignal(e.target.value)}>{run.model.config.signals.map(name => <option key={name} value={name}>{namedSignal(source, name)}</option>)}</select></label>
         <div className="regime-current-value"><span>Observed value</span><strong>{display(run.series.values[signal]?.[selected])}</strong></div>
       </div>
+      </div>
+      <Timeline start={times[0]} end={times.at(-1)!} axis={axis} storageKey={"regime." + run.id} range={timeDomain}
+        selectedTime={selectedTime} onSelectTime={chooseTime} onRangeChange={([a,b]) => {
+          const first = nearestIndex(times, a), last = nearestIndex(times, b);
+          if (last <= first) return;
+          setWindow([first, last]); setSelected(Math.max(first, Math.min(last, selected)));
+          if (first === 0 && last === times.length - 1) setFocusedTransition(null);
+        }}>
+      <ModeTimeline run={run} rows={visibleRows} axis={axis} selected={selectedTime} onSelectTime={chooseTime} />
       {signalValues && <Plot title={namedSignal(source, signal)} times={visibleTimes} values={signalValues} axis={axis} timeDomain={timeDomain} segmentIds={segmentIds} selectedTime={selectedTime} onSelectTime={chooseTime} intervals={run.intervals} markers={markers} />}
       <div className="regime-legend">{approaches.map(key => <span key={key}><i className="regime-swatch" style={{ background: approachColors[key] }} />{tr(approachLabels[key])}</span>)}</div>
       <Plot title={"Log-score relative to each active threshold"} times={visibleTimes} values={plottedScores[primary]} axis={axis} timeDomain={timeDomain}
         segmentIds={segmentIds} color={approachColors[primary]} threshold={0} thresholdLabel={"Alarm limit"}
         selectedTime={selectedTime} onSelectTime={chooseTime} intervals={run.intervals} markers={markers}
         overlays={approaches.filter(key => key !== primary).map(key => ({ times: visibleTimes, values: plottedScores[key], segmentIds, title: tr(approachLabels[key]), color: approachColors[key] }))} />
+      </Timeline>
       <DecisionEvidence run={run} row={row} />
       {selectedAlarm?.contributions?.length ? <section className="regime-evidence" aria-label={"Alarm peak evidence"}>
         <h3>Alarm peak evidence</h3><p>{tr("Signal contributions at {0}", { 0: timeLabel(axis, selectedAlarm.peakTime) })}</p>

@@ -110,14 +110,14 @@ function TimelineLanes({ events, axis, selection, activate }: { events: Timeline
   const first = Math.min(...events.map(e => e.start!)), last = Math.max(...events.map(e => e.end!));
   const x = (t: number) => 175 + (t-first)/(last-first || 1)*755;
   return <div className="incident-lanes"><svg viewBox={`0 0 960 ${lanes.length * 34 + 45}`} role="group" aria-label={"Incident development timeline"}>
-    {selection?.axisId === axis.id && selection.end >= first && selection.start <= last && <rect x={x(Math.max(first, selection.start))} y="0" width={Math.max(2, x(Math.min(last, selection.end))-x(Math.max(first, selection.start)))} height={lanes.length*34} fill="#e2bc75" opacity=".08" />}
-    {lanes.map((lane, index) => <g key={lane}><text x="0" y={index*34+22}>{events.find(e => (e.analysisId || e.kind) === lane)!.title.slice(0, 19)}</text><line x1="175" x2="930" y1={index*34+18} y2={index*34+18} stroke="#3d4936" /></g>)}
+    {selection?.axisId === axis.id && selection.end >= first && selection.start <= last && <rect x={x(Math.max(first, selection.start))} y="0" width={Math.max(2, x(Math.min(last, selection.end))-x(Math.max(first, selection.start)))} height={lanes.length*34} fill="#b3540e" opacity=".08" />}
+    {lanes.map((lane, index) => <g key={lane}><text x="0" y={index*34+22}>{events.find(e => (e.analysisId || e.kind) === lane)!.title.slice(0, 19)}</text><line x1="175" x2="930" y1={index*34+18} y2={index*34+18} stroke="#d8dee5" /></g>)}
     {events.map(event => { const y = lanes.indexOf(event.analysisId || event.kind)*34+9; return <g key={event.id} role="button" tabIndex={0} aria-label={`${event.title} ${timeLabel(incidentAxis(axis), event.start!)}`} aria-pressed={selection?.eventId === event.id} onClick={() => activate(event)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(event); } }}>
       <title>{event.title} · {timeLabel(incidentAxis(axis), event.start!)} → {timeLabel(incidentAxis(axis), event.end!)}</title>
-      <rect x={x(event.start!)} y={y} width={Math.max(7, x(event.end!)-x(event.start!))} height="18" rx="3" fill={event.kind === "alarm" ? "#e9927d" : event.kind === "experiment" ? "#b4a0db" : "#b5ed9a"} opacity={selection?.eventId === event.id ? 1 : .65} />
-      {event.peakTime != null && <circle cx={x(event.peakTime)} cy={y+9} r="3" fill="#e2bc75" />}
+      <rect x={x(event.start!)} y={y} width={Math.max(7, x(event.end!)-x(event.start!))} height="18" rx="3" fill={event.kind === "alarm" ? "#c03f37" : event.kind === "experiment" ? "#8452c8" : "#0865ce"} opacity={selection?.eventId === event.id ? 1 : .65} />
+      {event.peakTime != null && <circle cx={x(event.peakTime)} cy={y+9} r="3" fill="#b3540e" />}
     </g>; })}
-    {selection?.axisId === axis.id && selection.at >= first && selection.at <= last && <line data-timeline-time={selection.at} x1={x(selection.at)} x2={x(selection.at)} y1="0" y2={lanes.length*34} stroke="#e2bc75" strokeDasharray="4 3" />}
+    {selection?.axisId === axis.id && selection.at >= first && selection.at <= last && <line data-timeline-time={selection.at} x1={x(selection.at)} x2={x(selection.at)} y1="0" y2={lanes.length*34} stroke="#b3540e" strokeDasharray="4 3" />}
     <text x="175" y={lanes.length*34+28}>{timeLabel(incidentAxis(axis), first)}</text><text x="930" textAnchor="end" y={lanes.length*34+28}>{timeLabel(incidentAxis(axis), last)}</text>
   </svg></div>;
 }

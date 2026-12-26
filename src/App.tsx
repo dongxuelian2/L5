@@ -1,16 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import WorkspaceApp from "./workspace/WorkspaceApp";
 
 export default function App() {
   const [hash, setHash] = useState(window.location.hash);
-  const previousRoute = useRef(window.location.hash.split("?")[0]);
   useEffect(() => {
-    const update = () => {
-      const next = window.location.hash, route = next.split("?")[0];
-      setHash(next);
-      if (route !== previousRoute.current) window.scrollTo(0, 0);
-      previousRoute.current = route;
-    };
+    const update = () => setHash(window.location.hash);
     window.addEventListener("hashchange", update);
     return () => window.removeEventListener("hashchange", update);
   }, []);

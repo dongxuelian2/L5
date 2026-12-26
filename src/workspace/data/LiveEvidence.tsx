@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { t as tr } from "../../lib/text";
 import { errorMessage } from "../../lib/text";
 import { analysisPath, api, message } from "../api";
-import { Plot } from "../Charts";
+import { Plot, Timeline } from "../Charts";
 import type { LiveEvent, LiveRange, LiveReading, LiveSample, LiveSession, LiveWindow } from "./liveTypes";
-import type { Dataset, TimeAxis } from "../types";
+import { number, type Dataset, type TimeAxis } from "../types";
 
 const displayLimit = 1000;
 const datePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -74,7 +74,7 @@ export function LiveEvidence({ prefix, session, onDataset }: {
   const [paused, setPaused] = useState(false);
   const [scope, setScope] = useState<LiveRange>({});
   const [error, setError] = useState("");
-  const [selected, setSelected] = useState<number>();
+  const [zoom, setZoom] = useState<[number, number]>();
   const [signals, setSignals] = useState(session.mappings.slice(0, 4).map(mapping => mapping.signal_id));
   const recording = session.state === "recording";
 
@@ -114,27 +114,77 @@ export function LiveEvidence({ prefix, session, onDataset }: {
   function applyScope(next: LiveRange) {
     setScope(next);
     setView(null);
-    setSelected(undefined);
+    setZoom(undefined);
     setError("");
   }
 
-  return <>
-    <section className="ws-panel live-panel" aria-labelledby="live-evidence-title">
+  const shown = zoom && !recording ? sorted.filter(s => seconds(s.timestamp) >= zoom[0] && seconds(s.timestamp) <= zoom[1]) : sorted;
+  const colors = ["#0865ce", "#00877d", "#8452c8", "#c46313"];
+  return <div className="live-review">
+    <aside className="live-inspector" aria-label="Recording inspector">
       <div className="ws-section-heading">
-        <div><h2 id="live-evidence-title">{session.name}</h2><p className="live-hint"><code>{session.config.endpoint}</code></p></div>
-        {recording ? <button type="button" className="ws-outlined" aria-pressed={paused} onClick={() => setPaused(value => !value)}>{tr(paused ? "Resume display" : "Pause display")}</button>
+        <h2>Latest values</h2>
+        {recording ? <button type="button" aria-pressed={paused} onClick={() => {
+          if (paused) setZoom(undefined);
+          setPaused(!paused);
+        }}>{paused ? "Resume display" : "Pause display"}</button>
           : <span className="live-state" data-state={session.state}>{tr(`live.session.${session.state}`)}</span>}
       </div>
+      {recording && paused && <p className="ws-notice">Display paused. Acquisition continues.</p>}
+      <div className="live-plot-picker" role="group" aria-label="Signals to plot">
+        {session.mappings.map((mapping, i) => {
+          const sample = latest.get(mapping.signal_id) ?? groups.get(mapping.signal_id)?.at(-1);
+          return <label key={mapping.signal_id} title={mapping.node_id}>
+            <input type="checkbox" checked={signals.includes(mapping.signal_id)} onChange={e => {
+              const checked = e.currentTarget.checked;
+              setSignals(current => checked ? [...current, mapping.signal_id] : current.filter(id => id !== mapping.signal_id));
+            }} />
+            <span>{mapping.display_name} <small>{mapping.unit}</small></span>
+            <strong title={readingValue(sample?.value)} style={{ color: sample?.quality === "good" ? colors[i % colors.length] : undefined }}>
+              {typeof sample?.value === "number" ? number(sample.value) : readingValue(sample?.value)}
+            </strong>
+            <small>{sample ? <LiveQuality sample={sample} /> : "No observation"}</small>
+          </label>;
+        })}
+      </div>
+      {!recording && <DatasetExport prefix={prefix} session={session} scope={scope} onDataset={onDataset} />}
       <dl className="live-connection-facts">
         <div><dt>Recording started</dt><dd>{sampleDate(session.started_at)}</dd></div>
-        <div><dt>Recording stopped</dt><dd>{sampleDate(session.stopped_at)}</dd></div>
+        {session.stopped_at && <div><dt>Recording stopped</dt><dd>{sampleDate(session.stopped_at)}</dd></div>}
+        <div><dt>Recording endpoint</dt><dd>{session.config.endpoint}</dd></div>
       </dl>
-      {recording && paused && <p className="ws-notice">Display paused. Acquisition continues.</p>}
-      {!recording && <HistoricalInterval apply={applyScope} scope={scope} first={first} last={last} />}
+    </aside>
+    <div className="live-trends">
+      {!recording && <details><summary>Historical interval · {scope.start || scope.end
+        ? `${scope.start || "Start"} → ${scope.end || "End"}` : "Whole recording"}</summary>
+        <HistoricalInterval apply={applyScope} scope={scope} first={shown[0]?.timestamp} last={shown.at(-1)?.timestamp} />
+      </details>}
       {error && <p className="ws-error" role="alert">{errorMessage(error)}</p>}
       {!view && !error && <p className="live-hint" role="status">Loading recorded observations…</p>}
       {view && <>
-        <h3>Latest values in view</h3>
+        {domain && signals.length ? <Timeline start={domain[0]} end={domain[1]} axis={axis} range={zoom ?? domain}
+          storageKey={`live.${session.id}.${scope.start || ""}.${scope.end || ""}`}
+          onRangeChange={range => {
+            const fitted = range[0] === domain[0] && range[1] === domain[1];
+            setZoom(fitted ? undefined : range);
+            if (recording && !fitted) setPaused(true);
+          }}>
+          {session.mappings.map((mapping, i) => {
+            if (!signals.includes(mapping.signal_id)) return null;
+            const samples = groups.get(mapping.signal_id);
+            const title = mapping.unit ? `${mapping.display_name} (${mapping.unit})` : mapping.display_name;
+            return samples?.length ? <Plot key={mapping.signal_id} title={title} color={colors[i % colors.length]} axis={axis}
+              times={samples.map(sample => seconds(sample.timestamp))} values={samples.map(numericReading)}
+              gaps={gaps} showIsolatedPoints />
+              : <p key={mapping.signal_id} className="ws-notice">{title} has no observations in this window.</p>;
+          })}
+        </Timeline> : <p className="ws-notice">{!signals.length ? "Select a signal to plot." : recording
+          ? "Waiting for OPC UA observations." : "This interval contains no observations."}</p>}
+        <p className="live-hint">{sorted.length >= displayLimit && `Showing the newest ${displayLimit.toLocaleString("en")} observations. `}
+          Good numeric and Boolean values · Times use source, then server, then receipt time.
+          {recording && " Zoom pauses the display while acquisition continues."}</p>
+        <EventLog events={events} />
+        <details><summary>Latest values and timestamps</summary>
         <div className="ws-table-scroll"><table>
           <thead><tr><th>Signal</th><th>Raw value</th><th>Quality</th><th>Observation timestamp</th><th>Source timestamp</th><th>Server timestamp</th><th>L5 signal ID</th></tr></thead>
           <tbody>{session.mappings.map(mapping => {
@@ -148,27 +198,8 @@ export function LiveEvidence({ prefix, session, onDataset }: {
             </tr>;
           })}</tbody>
         </table></div>
-        {domain ? <>
-          <h3>Synchronized trends</h3>
-          <p className="live-hint">Charts show good numeric and Boolean values. Bad or missing observations leave gaps. Times use source, then server, then receipt time.</p>
-          <fieldset className="live-plot-picker"><legend>Signals to plot</legend>
-            {session.mappings.map(mapping => <label key={mapping.signal_id}>
-              <input type="checkbox" checked={signals.includes(mapping.signal_id)} onChange={e => {
-                const checked = e.currentTarget.checked;
-                setSignals(current => checked ? [...current, mapping.signal_id] : current.filter(id => id !== mapping.signal_id));
-              }} />
-              {mapping.display_name}
-            </label>)}
-          </fieldset>
-          <div className="ws-signal-plots">{session.mappings.filter(mapping => signals.includes(mapping.signal_id)).map(mapping => {
-            const samples = groups.get(mapping.signal_id);
-            const title = mapping.unit ? `${mapping.display_name} (${mapping.unit})` : mapping.display_name;
-            return samples?.length
-              ? <Plot key={mapping.signal_id} title={title} axis={axis} times={samples.map(sample => seconds(sample.timestamp))} values={samples.map(numericReading)} timeDomain={domain} gaps={gaps} selectedTime={selected} onSelectTime={setSelected} showIsolatedPoints />
-              : <p key={mapping.signal_id} className="ws-notice">{tr("{0} has no observations in this window.", {0: title})}</p>;
-          })}</div>
-          {sorted.length >= displayLimit && <p className="live-hint">{tr("Showing the newest {0} observations in the selected window.", {0: displayLimit.toLocaleString("en")})}</p>}
-        </> : <p className="ws-notice">{tr(recording ? "Waiting for OPC UA observations." : "This interval contains no observations.")}</p>}
+
+        </details>
         <details>
           <summary>Recent raw observations</summary>
           <div className="ws-table-scroll"><table>
@@ -180,11 +211,10 @@ export function LiveEvidence({ prefix, session, onDataset }: {
             </tr>)}</tbody>
           </table></div>
         </details>
+
       </>}
-    </section>
-    {view && <EventLog events={events} />}
-    {!recording && <DatasetExport prefix={prefix} session={session} scope={scope} onDataset={onDataset} />}
-  </>;
+    </div>
+  </div>;
 }
 
 function HistoricalInterval({ apply, scope, first, last }: {
@@ -209,7 +239,6 @@ function HistoricalInterval({ apply, scope, first, last }: {
     apply({ start: start || undefined, end: end || undefined });
   }
   return <form className="live-history" onSubmit={e => { e.preventDefault(); update(start, end); }}>
-    <h3>Historical interval</h3>
     <p className="live-hint">Enter ISO timestamps with a timezone. Leave both blank for the whole recording.</p>
     <div className="ws-form-grid">
       <label>Interval start<input placeholder="2026-01-01T08:00:00Z" value={start} onChange={e => setStart(e.target.value)} /></label>
@@ -227,7 +256,7 @@ function HistoricalInterval({ apply, scope, first, last }: {
 function EventLog({ events }: { events: LiveEvent[] }) {
   const limit = 60;
   return <section className="ws-panel live-panel" aria-labelledby="live-events-title">
-    <div className="ws-section-heading"><h2 id="live-events-title">Interruptions and data quality events</h2></div>
+    <h3 id="live-events-title">Interruptions and data quality events · {events.length}</h3>
     {events.length ? <div className="ws-table-scroll live-event-log"><table>
       <thead><tr><th>Event time (UTC)</th><th>Event</th><th>NodeId</th><th>Count</th><th>Details</th></tr></thead>
       <tbody>{events.slice(-limit).reverse().map(event => {
@@ -269,12 +298,12 @@ function DatasetExport({ prefix, session, scope, onDataset }: {
       setSaving(false);
     }
   }
-  return <form className="ws-panel live-panel" onSubmit={e => void save(e)} aria-labelledby="live-export-title">
-    <div className="ws-section-heading"><h2 id="live-export-title">Create an L5 dataset</h2></div>
+  return <form className="live-export" onSubmit={e => void save(e)} aria-labelledby="live-export-title">
+    <h3 id="live-export-title">Dataset export</h3>
     <p className="live-hint">{scope.start || scope.end
       ? tr("Export interval {0} → {1}", {0: scope.start || "Recording start", 1: scope.end || "Recording end"})
       : "Export the whole recording."}</p>
-    <p className="live-hint">The dataset keeps good numeric and Boolean values. Raw OPC UA values, timestamps and quality remain in this recording.</p>
+    <p className="live-hint">Good numeric and Boolean values only. Raw observations stay in the recording.</p>
     <div className="live-record-form">
       <label>Dataset name<input value={name} onChange={e => setName(e.target.value)} maxLength={160} required /></label>
       <button className="ws-primary" disabled={saving || !name.trim()}>{tr(saving ? "Saving dataset…" : "Create dataset")}</button>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { t as tr } from "../../lib/text";
 import { errorMessage } from "../../lib/text";
 import { api, go, message } from "../api";
@@ -148,22 +148,31 @@ const demoFields = [
   ["seed", "Simulation seed", 0, 2147483647, 1],
 ] as const;
 
-function PumpBenchmark({ busy, generate, hasScenario }: { busy: boolean; generate: (options: DemoOptions) => void; hasScenario: boolean }) {
+function PumpBenchmark({ busy, generate, hasScenario, expanded, onToggle }: {
+  busy: boolean;
+  generate: (options: DemoOptions) => void;
+  hasScenario: boolean;
+  expanded: boolean;
+  onToggle: (open: boolean) => void;
+}) {
   const [options, setOptions] = useState<DemoOptions>({});
-  return <details className="ws-panel pm-demo" open={hasScenario || undefined}>
+  return <details className="pm-demo" open={expanded} onToggle={event => onToggle(event.currentTarget.open)}>
     <summary>Create a simulated pump dataset</summary>
     <form onSubmit={event => { event.preventDefault(); generate(options); }}>
-      <p>Simulate gradual capacity loss in the coupled-tank pump. Blank fields use the benchmark defaults.</p>
-      {hasScenario && <p>The selected coupled-tank scenario supplies the hydraulic settings.</p>}
       <fieldset disabled={busy}>
-        <div className="ws-form-grid">
+        <div className="ws-inline">
           <label>Pump load profile<select value={options.load_profile ?? ""} onChange={event => setOptions({ ...options, load_profile: event.target.value as DemoOptions["load_profile"] || undefined })}>
             <option value="">Benchmark default</option><option value="constant">Constant load</option><option value="variable">Variable load</option>
           </select></label>
+          <button className="ws-outlined">Generate pump dataset</button>
+          <p>{hasScenario ? "The selected coupled-tank scenario supplies the hydraulic settings." : "Simulate gradual capacity loss in the coupled-tank inlet pump."}</p>
+        </div>
+        <details><summary>Simulation parameters <span className="ws-muted">· Blank fields use benchmark defaults</span></summary>
+        <div className="ws-form-grid">
           {demoFields.map(([key, label, min, max, step]) => <NumericField key={key} label={tr(label)} value={options[key]} min={min} max={max} step={step}
             onChange={value => setOptions({ ...options, [key]: value ?? undefined })} />)}
         </div>
-        <button className="ws-outlined">Generate pump dataset</button>
+        </details>
       </fieldset>
     </form>
   </details>;
@@ -192,6 +201,10 @@ export function PrognosticWorkspace({ workspaceId, datasets, sessionId, initialD
   const [incident, setIncident] = useState(false);
   const [loadingSession, setLoadingSession] = useState(Boolean(sessionId));
   const [busy, setBusy] = useState<"fit" | "benchmark" | "evaluate" | "save" | null>(null);
+  const [showPump, setShowPump] = useState(Boolean(benchmarkScenario) || (!sessionId && datasets.length === 0));
+  const [editing, setEditing] = useState(!sessionId);
+  const fitFormId = useId();
+  const assetsId = useId();
   const active = useRef(false);
   const datasetsAvailable = generated && !datasets.some(dataset => dataset.id === generated.id) ? [...datasets, generated] : datasets;
   const dataset = datasetsAvailable.find(item => item.id === draft.datasetId);
@@ -207,7 +220,12 @@ export function PrognosticWorkspace({ workspaceId, datasets, sessionId, initialD
     api<{ sessions: SessionSummary[] }>(`${base}/sessions`, undefined, "GET", controller.signal)
       .then(data => { if (!controller.signal.aborted) setSessions(data.sessions); })
       .catch(cause => { if (!controller.signal.aborted) setError(message(cause)); });
-    if (sessionId) {
+    return () => { active.current = false; controller.abort(); };
+  }, [base]);
+
+  useEffect(() => {
+    if (sessionId && loadingSession) {
+      const controller = new AbortController();
       api<Session>(`${base}/sessions/${sessionId}`, undefined, "GET", controller.signal)
         .then(session => {
           if (controller.signal.aborted) return;
@@ -217,9 +235,9 @@ export function PrognosticWorkspace({ workspaceId, datasets, sessionId, initialD
         })
         .catch(cause => { if (!controller.signal.aborted) setError(message(cause)); })
         .finally(() => { if (!controller.signal.aborted) setLoadingSession(false); });
+      return () => controller.abort();
     }
-    return () => { active.current = false; controller.abort(); };
-  }, [base, sessionId]);
+  }, [base, sessionId, loadingSession]);
 
   function edit(patch: Partial<Draft>) {
     setDraft(previous => ({ ...previous, ...patch }));
@@ -229,14 +247,17 @@ export function PrognosticWorkspace({ workspaceId, datasets, sessionId, initialD
     setBusy(operation);
     setError("");
     try { await action(); }
-    catch (cause) { if (active.current) setError(message(cause)); }
-    finally { if (active.current) setBusy(null); }
+    catch (cause) { setError(message(cause)); }
+    finally { setBusy(null); }
   }
   function fit(event: FormEvent) {
     event.preventDefault();
     void run("fit", async () => {
       const response = await api<FitResult>(`${base}/fit`, parseDraft(draft, horizonText));
-      if (active.current) { setResult(response); setDirty(false); }
+      setResult(response);
+      setEditing(false);
+      setDirty(false);
+      if (!name.trim()) setName(`${response.config.assetName} · ${modelName(response.config.method)}`.slice(0, 160));
     });
   }
   function save(event: FormEvent) {
@@ -251,7 +272,8 @@ export function PrognosticWorkspace({ workspaceId, datasets, sessionId, initialD
     void run("benchmark", async () => {
       const body = benchmarkScenario ? { ...options, scenarioId: benchmarkScenario.id, scenarioVersion: benchmarkScenario.version } : options;
       const data = await api<{ dataset: Dataset; defaults: PrognosticConfig }>(`${base}/benchmark`, body);
-      if (!active.current) return;
+      setShowPump(false);
+      setEditing(true);
       setGenerated(data.dataset);
       setDraft(fromConfig(data.defaults)); setHorizonText(data.defaults.probabilityHorizons?.join(", ") ?? "");
       setResult(null); setName(""); setDirty(false); onGenerated(data.dataset);
@@ -260,7 +282,7 @@ export function PrognosticWorkspace({ workspaceId, datasets, sessionId, initialD
   function evaluate() {
     void run("evaluate", async () => {
       const data = await api<Evaluation>(`${base}/evaluate`, {});
-      if (active.current) setEvaluation(data);
+      setEvaluation(data);
     });
   }
   function chooseSignal(signal: string) {
@@ -273,20 +295,34 @@ export function PrognosticWorkspace({ workspaceId, datasets, sessionId, initialD
     });
   }
 
+  const example = costFields.every(([key]) => draft.maintenance[key] === exampleCosts[key]);
   return <div className="pm-workspace">
-    <div className="ws-page-title">
-      <div><h1>Predictive Maintenance<span className="ws-accent">.</span></h1>
-        <p>Forecast measured asset degradation and compare maintenance costs against an engineering failure threshold.</p></div>
-      {sessionId && <a className="ws-outlined pm-action" href={`#/${route}`}>New prognostic session</a>}
+    <div className="pm-heading pm-toolbar">
+      {result && !dirty && !editing ? <form className="ws-inline pm-save" onSubmit={save}>
+        <label>Session name<input required maxLength={160} value={name} onChange={event => setName(event.target.value)} /></label>
+        <button className="ws-primary" disabled={disabled || !name.trim()}>{tr(saved ? "Save as new session" : "Save session")}</button>
+        {evaluation && <span className="ws-muted">Includes retrospective evaluation</span>}
+      </form> : <>
+        <h2>Forecast setup</h2>
+        {datasetsAvailable.length
+          ? <button form={fitFormId} className="ws-primary" disabled={disabled || !dataset}>Fit model and compare strategies</button>
+          : <a className="ws-link" href={`#/workspaces/${workspaceId}/datasets`}>Import a dataset</a>}
+      </>}
+      {sessionId && <a className="ws-outlined" href={`#/${route}`}>New prognostic session</a>}
     </div>
-    <PumpBenchmark busy={disabled} generate={generate} hasScenario={Boolean(benchmarkScenario)} />
-    <section className="ws-panel pm-section" aria-labelledby="pm-saved">
-      <h2 id="pm-saved">Saved prognostic sessions</h2>
-      {sessions.length ? <ul className="pm-session-list">{sessions.map(session => <li key={session.id}>
+    {saved && <div className="pm-actions">
+      <a className="ws-link" href={`/api${base}/sessions/${saved.id}/forecast.csv`}>Download saved forecast CSV</a>
+      <a className="ws-link" href={`/api${base}/sessions/${saved.id}/maintenance.csv`}>Download saved maintenance CSV</a>
+      <a className="ws-link" href={`/api${base}/sessions/${saved.id}/session.json`}>Download saved session JSON</a>
+      <button type="button" className="ws-outlined" disabled={disabled} onClick={() => setIncident(true)}>Link saved forecast to an incident</button>
+    </div>}
+    <PumpBenchmark busy={disabled} generate={generate} hasScenario={Boolean(benchmarkScenario)} expanded={showPump} onToggle={setShowPump} />
+    {sessions.length > 0 && <details><summary>Saved prognostic sessions ({sessions.length})</summary>
+      <ul className="pm-session-list">{sessions.map(session => <li key={session.id}>
         <a className="ws-link" aria-current={session.id === sessionId ? "page" : undefined} href={`#/${route}/${session.id}`}>{session.name}</a>
         <span>{session.assetName} · {dateLabel(session.created_at)}</span><span>{forecastStatus(session.status)}</span>
-      </li>)}</ul> : <p>Saved fits will appear here.</p>}
-    </section>
+      </li>)}</ul>
+    </details>}
     {loadingSession && <p role="status">Opening prognostic session…</p>}
     {error && <p className="ws-error" role="alert">{errorMessage(error)}</p>}
     {busy && <p className="ws-notice" role="status">{tr({
@@ -294,59 +330,60 @@ export function PrognosticWorkspace({ workspaceId, datasets, sessionId, initialD
       evaluate: "Running the held-out evaluation…", save: "Saving the prognostic session…",
     }[busy])}</p>}
 
-    <form className="ws-panel pm-section" onSubmit={fit}>
-      <h2>Asset, indicator and model</h2>
-      {datasetsAvailable.length === 0 && <p><a className="ws-link" href={`#/workspaces/${workspaceId}/datasets`}>Import a dataset</a>{" · "}Or create a simulated pump dataset above.</p>}
+    {(datasetsAvailable.length > 0 || draft.datasetId) && !loadingSession && <details open={editing} onToggle={event => setEditing(event.currentTarget.open)}>
+    <summary>Asset, indicator and model</summary>
+    <form id={fitFormId} className="pm-setup" onSubmit={fit}>
       {!dataset && draft.datasetId && <p className="ws-notice">The original dataset is unavailable. The saved forecast remains available below.</p>}
-      <fieldset disabled={disabled || !datasetsAvailable.length}>
-        <legend>Measurement source</legend>
-        <div className="ws-form-grid">
+      <fieldset disabled={disabled || !datasetsAvailable.length} aria-label="Measurement source">
+        <div className="ws-form-grid pm-source">
           <label>Dataset<select required value={draft.datasetId}
             onChange={event => { setDraft(newDraft(datasetsAvailable.find(item => item.id === event.target.value))); setHorizonText(""); setDirty(true); }}>
             <option value="">Choose a dataset</option>
             {datasetsAvailable.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></label>
-          <label>Asset name<input list="pm-asset-names" required maxLength={160} value={draft.assetName} onChange={event => edit({ assetName: event.target.value })} /></label>
-          <datalist id="pm-asset-names">{assetNames.map(asset => <option key={asset} value={asset} />)}</datalist>
-          <label>Asset ID<input required maxLength={160} value={draft.assetId} onChange={event => edit({ assetId: event.target.value })} /></label>
           <label>Degradation signal<select required value={draft.indicator.signal} onChange={event => chooseSignal(event.target.value)}>
             <option value="">Choose a measured signal</option>{columns.map(signal => <option key={signal.name} value={signal.name}>{signalLabel(signal)}</option>)}
           </select></label>
-          <label>Operating load signal (optional)<select value={draft.loadSignal ?? ""} onChange={event => edit({ loadSignal: event.target.value || null })}>
-            <option value="">No load signal</option>{columns.filter(signal => signal.name !== draft.indicator.signal).map(signal => <option key={signal.name} value={signal.name}>{signalLabel(signal)}</option>)}
-          </select></label>
           <label>Engineering unit<input required maxLength={80} value={draft.indicator.unit} onChange={event => edit({ indicator: { ...draft.indicator, unit: event.target.value } })} /></label>
+          <label>Asset name<input list={assetsId} required maxLength={160} value={draft.assetName} onChange={event => edit({ assetName: event.target.value })} /></label>
+          <datalist id={assetsId}>{assetNames.map(asset => <option key={asset} value={asset} />)}</datalist>
+          <label>Asset ID<input required maxLength={160} value={draft.assetId} onChange={event => edit({ assetId: event.target.value })} /></label>
         </div>
         <label>Indicator definition<textarea rows={2} required maxLength={500} value={draft.indicator.definition}
           onChange={event => edit({ indicator: { ...draft.indicator, definition: event.target.value } })} placeholder={"Describe what this measurement represents and why it tracks physical degradation."} /></label>
-        <p>Load measurements and operating periods provide context. The fit uses elapsed time and assumes a comparable future operating regime.</p>
       </fieldset>
 
-      <fieldset disabled={disabled || !dataset}>
-        <legend>Thresholds and fitting interval</legend>
-        <div className="ws-form-grid">
+      <fieldset disabled={disabled || !dataset} aria-label="Thresholds and fitting interval">
+        <div className="ws-form-grid pm-model">
+          <label>Prognostic model<select value={draft.method} onChange={event => edit({ method: event.target.value as Method })}>
+            <option value="stochastic">{modelName("stochastic")}</option><option value="linear">{modelName("linear")}</option>
+          </select></label>
           <label>Direction toward failure<select value={draft.indicator.direction} onChange={event => edit({ indicator: { ...draft.indicator, direction: event.target.value as Draft["indicator"]["direction"] } })}>
             <option value="increasing">Increasing condition value</option><option value="decreasing">Decreasing condition value</option>
           </select></label>
-          <NumericField label={"Operational threshold (optional)"} value={draft.indicator.operating_threshold}
-            onChange={operating_threshold => edit({ indicator: { ...draft.indicator, operating_threshold } })} />
           <NumericField label={"Failure threshold"} value={draft.indicator.failure_threshold} required
             onChange={failure_threshold => edit({ indicator: { ...draft.indicator, failure_threshold } })} />
           <NumericField label={"Training start (dataset s)"} value={draft.start} min={dataset?.metadata.time.start} max={draft.cutoff ?? dataset?.metadata.time.end} required onChange={start => edit({ start })} />
           <NumericField label={"Forecast cutoff (dataset s)"} value={draft.cutoff} min={draft.start ?? dataset?.metadata.time.start} max={dataset?.metadata.time.end} required onChange={cutoff => edit({ cutoff })} />
           <NumericField label={"Forecast horizon (s)"} value={draft.horizon} min={Number.MIN_VALUE} max={1e9} required onChange={horizon => edit({ horizon })} />
-          <label>Prognostic model<select value={draft.method} onChange={event => edit({ method: event.target.value as Method })}>
-            <option value="stochastic">{modelName("stochastic")}</option><option value="linear">{modelName("linear")}</option>
-          </select></label>
-          <label>Probability horizons (s, comma-separated)<input value={horizonText} onChange={event => { setHorizonText(event.target.value); setDirty(true); }} placeholder={"Defaults to 25%, 50% and 100% of the horizon"} /></label>
         </div>
         {dataset?.metadata.time.origin && <p>{tr("Dataset time is measured in seconds since {0}.", { 0: dataset.metadata.time.origin })}</p>}
+        <details>
+          <summary>Operating load, operational threshold and probability horizons</summary>
+          <div className="ws-form-grid">
+            <label>Operating load signal (optional)<select value={draft.loadSignal ?? ""} onChange={event => edit({ loadSignal: event.target.value || null })}>
+              <option value="">No load signal</option>{columns.filter(signal => signal.name !== draft.indicator.signal).map(signal => <option key={signal.name} value={signal.name}>{signalLabel(signal)}</option>)}
+            </select></label>
+            <NumericField label="Operational threshold (optional)" value={draft.indicator.operating_threshold}
+              onChange={operating_threshold => edit({ indicator: { ...draft.indicator, operating_threshold } })} />
+            <label>Probability horizons (s, comma-separated)<input value={horizonText} onChange={event => { setHorizonText(event.target.value); setDirty(true); }} placeholder="Defaults to 25%, 50% and 100% of the horizon" /></label>
+          </div>
+          <p>Load measurements and operating periods provide context. The fit uses elapsed time and assumes a comparable future operating regime.</p>
+        </details>
         <HistoryControls draft={draft} edit={edit} dataset={dataset} />
-      </fieldset>
-
-      <fieldset disabled={disabled || !dataset}>
-        <legend>Maintenance costs and downtime</legend>
-        <p>Use the same currency for all costs. Durations are measured in seconds. Edit the example costs for your asset.</p>
+        <details>
+        <summary>Maintenance costs and downtime <span className="ws-muted">· {example ? "Example costs" : "Custom costs"}</span></summary>
+        <p>Use the same currency for all costs. Durations are measured in seconds.</p>
         <div className="ws-form-grid">
           {costFields.map(([key, label]) => <NumericField key={key} label={tr(label)} min={0} required value={draft.maintenance[key]}
             onChange={value => edit({ maintenance: { ...draft.maintenance, [key]: value } })} />)}
@@ -357,9 +394,9 @@ export function PrognosticWorkspace({ workspaceId, datasets, sessionId, initialD
           <NumericField label={"Discount rate per planning horizon (optional)"} min={0} value={draft.maintenance.discount_rate}
             onChange={discount_rate => edit({ maintenance: { ...draft.maintenance, discount_rate } })} />
         </div>
+        </details>
       </fieldset>
-      <button className="ws-primary" disabled={disabled || !dataset}>Fit model and compare strategies</button>
-    </form>
+    </form></details>}
 
     {result && <>
       {dirty && <p className="ws-notice">These results reflect the last fit. Fit the model again to apply your edits.</p>}
@@ -373,20 +410,6 @@ export function PrognosticWorkspace({ workspaceId, datasets, sessionId, initialD
       {evaluation && <PrognosticEvaluation evaluation={evaluation} />}
     </section>
 
-    {result && <form className="ws-panel pm-section" onSubmit={save}>
-      <h2>Save forecast and maintenance comparison</h2>
-      <div className="pm-heading">
-        <label>Session name<input required maxLength={160} value={name} onChange={event => setName(event.target.value)} /></label>
-        <button className="ws-primary" disabled={disabled || dirty || !name.trim()}>{tr(saved ? "Save as new session" : "Save session")}</button>
-      </div>
-      {evaluation && <p>The saved session includes the retrospective evaluation.</p>}
-      {saved && <div className="pm-actions">
-        <a className="ws-link" href={`/api${base}/sessions/${saved.id}/forecast.csv`}>Download saved forecast CSV</a>
-        <a className="ws-link" href={`/api${base}/sessions/${saved.id}/maintenance.csv`}>Download saved maintenance CSV</a>
-        <a className="ws-link" href={`/api${base}/sessions/${saved.id}/session.json`}>Download saved session JSON</a>
-        <button type="button" className="ws-outlined" disabled={disabled} onClick={() => setIncident(true)}>Link saved forecast to an incident</button>
-      </div>}
-    </form>}
     {incident && saved && <IncidentLinkDialog workspaceId={workspaceId} source={{ kind: "prognostic", sessionId: saved.id }} draft={{
       title: saved.name, origin: savedAxis?.origin,
       start: saved.config.start, end: saved.forecast.cutoff,

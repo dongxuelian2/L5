@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { downloadFile } from "../../lib/download";
 import { api, go, message } from "../api";
 import { number, type Dataset, type Series, type Signal } from "../types";
-import { PlantMeasurements, type OperatingPlot } from "./PlantMeasurements";
+import { PlantDiagram } from "./PlantDiagram";
+import { PlantMeasurements, PlantSample, unitLabel, type OperatingPlot } from "./PlantMeasurements";
+import "./plant.css";
 
 type Settings = Record<"durationSeconds" | "onsetSeconds" | "interventionSeconds" | "seed", number> & { gain?: number };
 type Scenario = { id: string; title: string; mechanism: string; comparison: string; settings: Settings; operatingPlots: OperatingPlot[] };
@@ -40,6 +42,52 @@ const roleLabel: Record<string, string> = {
 const metric = (value: number) => value.toLocaleString("en", { maximumFractionDigits: 4 });
 const hypothesis = (value: string) => value.replace(/-reference$/, "").replaceAll("-", " ");
 
+function publishRun(workspaceId: string, { id, title, status }: Run) {
+  window.dispatchEvent(new CustomEvent("l5:plant-run", { detail: { workspaceId, id, title, status } }));
+}
+
+function Plan({ plant, scenario, values }: { plant: Plant; scenario: Scenario; values: Settings }) {
+  const time = (t: number) => Number.isFinite(t) ? `${metric(t)} s` : "—";
+  return <>
+    <section aria-label="Process flow">
+      <div className="plant-heading"><h2>Process flow</h2><span>{plant.mode}</span></div>
+      <PlantDiagram plant={plant.id} scenario={scenario.id} description={plant.connection} />
+      <dl className="plant-schedule">
+        <div><dt>Disturbance</dt><dd>{time(values.onsetSeconds)}</dd><dd>{scenario.mechanism}</dd></div>
+        <div><dt>Intervention</dt><dd>{time(values.interventionSeconds)}</dd><dd>{scenario.comparison}
+          {values.gain !== undefined && Number.isFinite(values.gain) && ` ×${metric(values.gain)}`}</dd></div>
+      </dl>
+    </section>
+    <section>
+      <div className="plant-heading"><h2>Operating measurements</h2><span>Every {plant.sampleSeconds} s</span></div>
+      <div className="ws-table-scroll"><table>
+        <thead><tr><th>Track</th><th>Channel</th><th>Equipment</th><th>Unit</th></tr></thead>
+        <tbody>{scenario.operatingPlots.map(plot => <tr key={plot.title}>
+          <th scope="row">{plot.title}</th>
+          <td><code>{plot.signals.map(s => s.name).join(", ")}</code></td>
+          <td>{plot.signals.map(s => s.device).join(", ")}</td>
+          <td>{unitLabel(plot.signals[0].unit)}</td>
+        </tr>)}</tbody>
+      </table></div>
+    </section>
+  </>;
+}
+
+function Comparison({ report, intervention }: { report: Report; intervention: string }) {
+  const { evaluation, intervention: matched } = report.comparison;
+  return <section className="plant-comparison">
+    <div className="plant-heading"><h2>Matched intervention</h2><span>{intervention}</span></div>
+    <div className="ws-table-scroll"><table>
+      <thead><tr><th>Metric</th><th>Baseline</th><th>Intervention</th><th>Change</th></tr></thead>
+      <tbody>{Object.entries(report.comparisonColumns).map(([key, title]) => {
+        const delta = matched[key] - evaluation[key];
+        return <tr key={key}><th scope="row">{title}</th><td>{metric(evaluation[key])}</td>
+          <td>{metric(matched[key])}</td><td>{delta > 0 && "+"}{metric(delta)}</td></tr>;
+      })}</tbody>
+    </table></div>
+  </section>;
+}
+
 export function PlantWorkspace({ workspaceId, runId, datasets, onChanged }: {
   workspaceId: string; runId?: string; datasets: Dataset[]; onChanged: () => void;
 }) {
@@ -49,7 +97,12 @@ export function PlantWorkspace({ workspaceId, runId, datasets, onChanged }: {
   const [runs, setRuns] = useState<Run[]>([]);
   const [plantId, setPlantId] = useState("");
   const [scenarioId, setScenarioId] = useState("");
-  const [settings, setSettings] = useState<Settings>();
+  const [edit, setEdit] = useState<{ key: string; values: Settings }>();
+  const [view, setView] = useState<{ runId?: string; cursor?: number; range?: [number, number] }>({});
+  const setCursor = useCallback((cursor?: number) => setView(current =>
+    ({ runId, cursor, range: current.runId === runId ? current.range : undefined })), [runId]);
+  const setRange = useCallback((range: [number, number]) => setView(current =>
+    ({ runId, range, cursor: current.runId === runId ? current.cursor : undefined })), [runId]);
   const [run, setRun] = useState<Run>();
   const [series, setSeries] = useState<{ runId: string; data: Series }>();
   const [intervention, setIntervention] = useState<{ datasetId: string; data: Series }>();
@@ -57,6 +110,9 @@ export function PlantWorkspace({ workspaceId, runId, datasets, onChanged }: {
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [pollRevision, setPollRevision] = useState(0);
+  const formId = useId();
+  const submit = useRef<HTMLButtonElement>(null);
+  const settingsPanel = useRef<HTMLDetailsElement>(null);
   const findings = useRef<HTMLElement>(null);
   const selectedRun = run?.id === runId ? run : undefined;
   const plant = plants.find(item => item.id === (selectedRun?.plantId ?? plantId)) ?? plants[0];
@@ -65,6 +121,18 @@ export function PlantWorkspace({ workspaceId, runId, datasets, onChanged }: {
   const operatingSignals = [...new Set(plots.flatMap(plot => plot.signals.map(signal => signal.name)))];
   const comparisonDataset = selectedRun?.result?.datasets.intervention;
   const comparisonSignals = new URLSearchParams(operatingSignals.map(signal => ["signal", signal])).toString();
+
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.repeat || event.defaultPrevented) return;
+      if (submit.current && !submit.current.disabled) {
+        event.preventDefault();
+        submit.current.click();
+      }
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, []);
 
   useEffect(() => {
     if (!comparisonDataset || !comparisonSignals) return;
@@ -88,7 +156,7 @@ export function PlantWorkspace({ workspaceId, runId, datasets, onChanged }: {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let previousKey = "";
-    let wasActive = false;
+    let previousStatus = "";
     setError("");
     let readyDataset: string | undefined;
     async function poll() {
@@ -97,6 +165,10 @@ export function PlantWorkspace({ workspaceId, runId, datasets, onChanged }: {
         const saved = await api<Run>(endpoint, undefined, "GET", controller.signal);
         if (controller.signal.aborted) return;
         setRun(saved);
+        if (previousStatus !== saved.status) {
+          if (previousStatus || active.has(saved.status)) publishRun(workspaceId, saved);
+          setRuns(items => items.map(item => item.id === saved.id ? saved : item));
+        }
         const key = `${saved.evaluationId || ""}/${saved.sampleCount || 0}`;
         if (key !== previousKey && (saved.evaluationId || saved.sampleCount || saved.status === "interrupted" || saved.status === "cancelled")) {
           const response = await api<{ series: Series | null }>(`${endpoint}/observations?view=operating`, undefined, "GET", controller.signal);
@@ -106,15 +178,15 @@ export function PlantWorkspace({ workspaceId, runId, datasets, onChanged }: {
         }
         if (saved.evaluationId && saved.evaluationId !== readyDataset) {
           readyDataset = saved.evaluationId;
-          if (active.has(saved.status)) onChanged();
+          if (active.has(saved.status) || !datasets.some(d => d.id === readyDataset)) onChanged();
         }
         if (active.has(saved.status)) {
-          wasActive = true;
           timer = setTimeout(() => void poll(), 500);
-        } else if (wasActive) {
+        } else if (previousStatus) {
           onChanged();
           setRevision(value => value + 1);
         }
+        previousStatus = saved.status;
       } catch (e) {
         if (!controller.signal.aborted) setError(message(e));
       }
@@ -126,21 +198,24 @@ export function PlantWorkspace({ workspaceId, runId, datasets, onChanged }: {
   function select(item: Plant, selected = item.scenarios[0]) {
     setPlantId(item.id);
     setScenarioId(selected.id);
-    setSettings(undefined);
+    setEdit(undefined);
     setSeries(undefined);
     setError("");
     if (runId) go(route);
   }
 
   async function start(stage = "investigation") {
-    if (!scenario) return;
+    if (!scenario || busy || isRunning || !sameVersion || (unchanged && report)) return;
+    const origin = window.location.hash;
     setError("");
     setBusy(true);
     try {
       const next = await api<Run>(`${path}/runs`, { scenarioId: scenario.id, settings: values, stage });
-      setSettings(undefined);
-      setRun(next);
+      publishRun(workspaceId, next);
       setRuns(items => [next, ...items.filter(item => item.id !== next.id)]);
+      if (origin !== window.location.hash) return;
+      setEdit(undefined);
+      setRun(next);
       if (next.id !== runId) go(`${route}/${next.id}`);
       else setPollRevision(value => value + 1);
     } catch (e) { setError(message(e)); }
@@ -155,12 +230,14 @@ export function PlantWorkspace({ workspaceId, runId, datasets, onChanged }: {
     finally { setBusy(false); }
   }
 
-  if (!plant || !scenario) return <p role={error ? "alert" : "status"}>{error || "Opening plant workspace…"}</p>;
+  if (!plant || !scenario) return <p role={error ? "alert" : "status"}>{error || "Opening plant workspace…"}
+    {error && <button onClick={() => setRevision(value => value + 1)}>Retry</button>}</p>;
   if (runId && !selectedRun) return <>
     <p role={error ? "alert" : "status"}>{error || "Opening saved run…"}</p>
     {error && <div className="ws-inline"><button onClick={() => setPollRevision(value => value + 1)}>Retry</button><a className="ws-link" href={`#/${route}`}>Open plants and runs</a></div>}
   </>;
-  const values = settings ?? selectedRun?.settings ?? scenario.settings;
+  const editKey = runId ?? scenario.id;
+  const values = edit?.key === editKey ? edit.values : selectedRun?.settings ?? scenario.settings;
   const isRunning = !!selectedRun && active.has(selectedRun.status);
   const unchanged = selectedRun && Object.entries(selectedRun.settings).every(([key, value]) => values[key as keyof Settings] === value);
   const result = selectedRun?.result;
@@ -192,82 +269,137 @@ export function PlantWorkspace({ workspaceId, runId, datasets, onChanged }: {
   const explorerContext = new URLSearchParams(context);
   explorerContext.delete("signal");
   operatingSignals.forEach(signal => explorerContext.append("signal", signal));
+  const cursor = view.runId === runId ? view.cursor : undefined;
+  if (observations?.times.length && view.runId === runId) {
+    const [start, end] = view.range ?? [observations.times[0], observations.times.at(-1)!];
+    if (view.range || cursor !== undefined) {
+      explorerContext.set("start", String(start));
+      explorerContext.set("end", String(end));
+    }
+    if (cursor !== undefined && cursor >= start && cursor <= end) explorerContext.set("at", String(cursor));
+  }
   const workspace = `#/workspaces/${workspaceId}`;
   const sameVersion = !selectedRun || selectedRun.modelVersion === plant.version;
-  return <>
-    <div className="ws-page-title ws-plant-title"><div><h1>{plant.name}</h1><p>{selectedRun?.title ?? scenario.title}</p></div></div>
-    <section className="ws-panel ws-plant" aria-label="Plant operation">
-      <form onSubmit={(event: FormEvent) => { event.preventDefault(); void start(); }}>
-        <div className="ws-plant-settings">
-          <label>Plant<select aria-label="Plant" value={plant.id} onChange={e => select(plants.find(item => item.id === e.target.value)!)}>{plants.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-          <label>Operating scenario<select aria-label="Operating scenario" value={scenario.id} onChange={e => select(plant, plant.scenarios.find(item => item.id === e.target.value)!)}>{plant.scenarios.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
-          {!(unchanged && selectedRun.status === "completed") && <button className="ws-primary" disabled={busy || isRunning || !sameVersion}>
-            {isRunning ? "Running…" : busy ? "Submitting…" : unchanged && selectedRun.status === "measurements_ready" ? "Complete investigation" :
-              unchanged && !isRunning ? "Resume investigation" : "Run investigation"}
+  const hasSeries = observations && observations.times.length > 0;
+  const configured = !selectedRun || !unchanged;
+  const actionLabel = busy ? "Submitting…" : configured ? "Run investigation" :
+    selectedRun.status === "measurements_ready" ? "Complete investigation" : "Resume investigation";
+  const reportLink = report && result && <a className={unchanged ? "ws-primary" : "ws-link"} aria-label="Export investigation report"
+    download href={`/api/incidents/${result.incidentId}/report.html?download=1`}>
+    <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M8 1v9 M4 6l4 4 4-4 M2 10v4h12v-4" />
+    </svg>Export report
+  </a>;
+  return <section className="plant-workbench" aria-label="Plant operation">
+    <form id={formId} className="plant-toolbar" onSubmit={event => { event.preventDefault(); void start(); }}>
+      <label>Plant<select aria-label="Plant" value={plant.id} disabled={busy}
+        onChange={e => select(plants.find(item => item.id === e.target.value)!)}>
+        {plants.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select></label>
+      <label>Operating scenario<select aria-label="Operating scenario" value={scenario.id} disabled={busy}
+        onChange={e => select(plant, plant.scenarios.find(item => item.id === e.target.value)!)}>
+        {plant.scenarios.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+      </select></label>
+      <div className="plant-actions">
+        {selectedRun && <span className="plant-status" role="status" data-status={selectedRun.status}>
+          {isRunning && selectedRun.role ? roleLabel[selectedRun.role] ?? "Simulating a reference" : stateLabel[selectedRun.status]}
+          {isRunning && selectedRun.latestSeconds !== undefined && ` · ${metric(selectedRun.latestSeconds)} s`}
+        </span>}
+        <button type="button" className="ws-link plant-jump" onClick={() => {
+          if (findings.current) findings.current.focus();
+          else if (settingsPanel.current) {
+            settingsPanel.current.open = true;
+            settingsPanel.current.querySelector("summary")?.focus();
+          }
+        }}>{report ? "Findings" : "Settings"}</button>
+        {isRunning ? <button type="button" disabled={busy} onClick={() => void cancel()}>Cancel run</button> :
+          unchanged && report ? reportLink : <button ref={submit} className="ws-primary" disabled={busy || !sameVersion}
+            title="Run investigation (Ctrl or ⌘ + Enter)" aria-keyshortcuts="Control+Enter Meta+Enter">
+            <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><path d="M2 1L11 6 2 11Z" fill="currentColor" /></svg>
+            {actionLabel}
           </button>}
-        </div>
-        <p>{scenario.mechanism}</p>
-        <details><summary>Run settings and plant equipment</summary>
-          <div className="ws-plant-settings">
+      </div>
+    </form>
+    {error && <p className="ws-error" role="alert">{error}
+      {selectedRun && <button type="button" onClick={() => setPollRevision(value => value + 1)}>Reload run data</button>}</p>}
+    {selectedRun?.error && <p className="ws-error" role="alert">{selectedRun.error}</p>}
+    <div className="plant-split">
+      <div className="plant-view">
+        {hasSeries && selectedRun ? <PlantMeasurements key={selectedRun.id} runId={selectedRun.id} plots={plots}
+          measured={observations} matched={matched} onset={selectedRun.settings.onsetSeconds}
+          action={selectedRun.settings.interventionSeconds} onCursor={setCursor} onRange={setRange}>
+          {signalIds?.length ? <a className="ws-link" href={`${workspace}/explorer/${signalIds.join(",")}?${explorerContext}`}>Explore signals ↗</a> : null}
+          {evaluationId && <a className="ws-link" href={`${workspace}/datasets/${evaluationId}?${context}`}>Inspect measurements ↗</a>}
+          {comparisonDataset && !matched && !error && <span role="status">Loading matched intervention…</span>}
+        </PlantMeasurements> : evaluationId && !error ? <p role="status">Loading operating measurements…</p> :
+          <Plan plant={plant} scenario={scenario} values={values} />}
+        {report && <Comparison report={report} intervention={interventionName} />}
+      </div>
+      <aside className="plant-inspector" aria-label="Run inspector">
+        {hasSeries && selectedRun && <PlantSample plots={plots} measured={observations} matched={matched} cursor={cursor} />}
+        {report && result && <section aria-label="Investigation results" ref={findings} tabIndex={-1}>
+          <div className="plant-heading"><h2>Investigation findings</h2></div>
+          <div className="plant-findings">
+            <strong>{delay == null ? "No confirmed event alarm" : `Alarm confirmed after ${number(delay)} s`}</strong>
+            <p>{report.detection.normal.alarmSamples} alarm samples in {report.detection.normal.observedSamples} normal observations.</p>
+            {report.diagnosis && <p>Closest reference <strong>{hypothesis(report.diagnosis.hypothesis)}</strong>
+              {" "}from {metric(report.diagnosis.start)} to {metric(report.diagnosis.cutoff)} s.</p>}
+            <div className="plant-links">
+              <a className="ws-link" href={`${workspace}/incidents/${result.incidentId}?${context}`}>Open incident ↗</a>
+              <a className="ws-link" href={`${workspace}/analysis/${result.analysisId}?${context}`}>Open detection analysis ↗</a>
+              <a className="ws-link" href={`${workspace}/experiments/${result.experimentId}?${context}`}>Open experiment ↗</a>
+              <a className="ws-link" href={`${workspace}/safety?${context}`}>Assess operating limits ↗</a>
+              {!unchanged && reportLink}
+            </div>
+          </div>
+          <details><summary>Diagnostic residuals and exports</summary>
+            <div className="plant-findings">
+              {Object.entries(report.signatureDistances).map(([key, value]) =>
+                <div className="plant-row" key={key}>{hypothesis(key)} <strong>{metric(value)}</strong></div>)}
+              <a className="ws-link" href={`${workspace}/datasets/${result.datasets.intervention}?${interventionContext}`}>Intervention measurements ↗</a>
+              <button onClick={() => downloadFile(`${selectedRun.scenarioId}-evidence.json`, JSON.stringify(report, null, 2))}>Export evidence JSON</button>
+            </div>
+          </details>
+        </section>}
+        <details key={editKey} open={!selectedRun} ref={settingsPanel} className="plant-settings">
+          <summary>Run settings and plant equipment</summary>
+          <div className="plant-fields">
+            {selectedRun && !unchanged && <p>Changes apply to a new run. The displayed measurements belong to the saved run.</p>}
             {([["durationSeconds", "Duration (s)"], ["onsetSeconds", "Disturbance onset (s)"],
               ["interventionSeconds", "Intervention time (s)"], ["seed", "Evaluation seed"],
               ...(values.gain === undefined ? [] : [["gain", "Cooling-loop gain multiplier"]])] as [keyof Settings, string][])
-              .map(([key, label]) => <label key={key}>{label}<input type="number" required disabled={isRunning || !sameVersion}
-                step={key === "gain" ? "any" : key === "seed" ? 1 : plant.sampleSeconds}
-                value={Number.isFinite(values[key]) ? values[key] : ""} onChange={e => setSettings({ ...values, [key]: e.target.valueAsNumber })} /></label>)}
+              .map(([key, label]) => <label className="plant-row" key={key}>{label}
+                <input type="number" form={formId} required disabled={isRunning || !sameVersion || busy}
+                  step={key === "gain" ? "any" : key === "seed" ? 1 : plant.sampleSeconds}
+                  min={key === "gain" ? 0.1 : key === "seed" ? 1 : 0} max={key === "gain" ? 1.5 : undefined}
+                  value={Number.isFinite(values[key]) ? values[key] : ""} onInvalid={event => { event.currentTarget.closest("details")!.open = true; }}
+                  onChange={event => setEdit({ key: editKey, values: { ...values, [key]: event.target.valueAsNumber } })} />
+              </label>)}
+            {edit?.key === editKey && <button type="button" onClick={() => setEdit(undefined)}>Reset changes</button>}
+            {!isRunning && !(unchanged && (report || selectedRun.status === "measurements_ready")) &&
+              <button type="button" form={formId} disabled={busy || !sameVersion} onClick={event => {
+                if (event.currentTarget.form?.reportValidity()) void start("measurements");
+              }}>Run measurements only</button>}
+            {!sameVersion && <a className="ws-link" href={`#/${route}`}>Use the current model ↗</a>}
           </div>
-          <p>{plant.mode} · {plant.connection}</p><p>{plant.equipment.join(" · ")}</p>
-          <p>Observation interval {plant.sampleSeconds} s · Model <code>{(selectedRun?.modelVersion || plant.version).slice(0, 12)}</code></p>
-          {!(unchanged && (selectedRun.status === "completed" || selectedRun.status === "measurements_ready")) &&
-            <button type="button" disabled={busy || isRunning || !sameVersion} onClick={event => {
-              if (event.currentTarget.form?.reportValidity()) void start("measurements");
-            }}>Run measurements only</button>}{" "}
-          {plant.id === "tep" && <a className="ws-link" href={`${workspace}/tep`}>Published Tennessee Eastman histories ↗</a>}
+          <div className="plant-findings">
+            <strong>{plant.equipment.join(" · ")}</strong>
+            {selectedRun && <p>{plant.mode} · {scenario.mechanism}</p>}
+            <p>{plant.connection}</p>
+            <p>{plant.sampleSeconds} s interval · Model <code title={selectedRun?.modelVersion || plant.version}>{(selectedRun?.modelVersion || plant.version).slice(0, 12)}</code></p>
+            {plant.id === "tep" && <a className="ws-link" href={`${workspace}/tep`}>Published Tennessee Eastman histories ↗</a>}
+          </div>
         </details>
-      </form>
-      {error && <p className="ws-error" role="alert">{error}{selectedRun && <button type="button" onClick={() => setPollRevision(value => value + 1)}>Reload run data</button>}</p>}
-      {selectedRun && <div className="ws-plant-status">
-        <p role="status"><strong>{stateLabel[selectedRun.status]}</strong>
-          {isRunning && selectedRun.role && ` · ${roleLabel[selectedRun.role] ?? "Simulating a diagnosis reference"}`}
-          {selectedRun.latestSeconds !== undefined && isRunning && ` · simulated through ${number(selectedRun.latestSeconds)} s`}</p>
-        {isRunning && <button onClick={() => void cancel()} disabled={busy}>Cancel run</button>}
-        {report && result && <><a className="ws-primary" download href={`/api/incidents/${result.incidentId}/report.html?download=1`}>Export investigation report</a>
-          <button type="button" className="ws-link" onClick={() => findings.current?.focus()}>Investigation findings ↓</button></>}
-        {selectedRun.error && <p className="ws-error" role="alert">{selectedRun.error}</p>}
-      </div>}
-    </section>
-    {observations?.times.length && selectedRun ? <PlantMeasurements key={selectedRun.id} plots={plots} measured={observations} matched={matched}
-      onset={selectedRun.settings.onsetSeconds} action={selectedRun.settings.interventionSeconds} interventionName={interventionName}>
-      {signalIds?.length ? <a className="ws-link" href={`${workspace}/explorer/${signalIds.join(",")}?${explorerContext}`}>Explore signals ↗</a> : null}
-      {evaluationId && <a className="ws-link" href={`${workspace}/datasets/${evaluationId}?${context}`}>Inspect measurements ↗</a>}
-      {comparisonDataset && !matched && !error && <span role="status">Loading matched intervention…</span>}
-    </PlantMeasurements> : selectedRun?.evaluationId && !error ? <p role="status">Loading operating measurements…</p> : null}
-    {report && result && <section className="ws-panel" ref={findings} tabIndex={-1} aria-label="Investigation results">
-      <h2>{delay == null ? "No confirmed event alarm" : `Alarm confirmed after ${number(delay)} s`}</h2>
-      <p>{report.detection.normal.alarmSamples} alarm samples in {report.detection.normal.observedSamples} normal observations.
-        {report.diagnosis && <> Closest reference <strong>{hypothesis(report.diagnosis.hypothesis)}</strong> from {metric(report.diagnosis.start)} to {metric(report.diagnosis.cutoff)} s.</>}</p>
-      <h3>Matched intervention</h3>
-      <div className="ws-table-scroll"><table><thead><tr><th>Metric</th><th>Baseline</th><th>Intervention</th></tr></thead>
-        <tbody>{Object.entries(report.comparisonColumns).map(([key, title]) => <tr key={key}>
-          <th scope="row">{title}</th><td>{metric(report.comparison.evaluation[key])}</td><td>{metric(report.comparison.intervention[key])}</td>
-        </tr>)}</tbody></table></div>
-      <div className="ws-dataset-actions">
-        <a className="ws-link" href={`${workspace}/incidents/${result.incidentId}?${context}`}>Open incident ↗</a>
-        <a className="ws-link" href={`${workspace}/analysis/${result.analysisId}?${context}`}>Open detection analysis ↗</a>
-        <a className="ws-link" href={`${workspace}/experiments/${result.experimentId}?${context}`}>Open experiment ↗</a>
-        <a className="ws-link" href={`${workspace}/safety?${context}`}>Assess operating limits ↗</a>
-      </div>
-      <details><summary>Diagnostic residuals and exports</summary>
-        <ul>{Object.entries(report.signatureDistances).map(([key, value]) => <li key={key}>{hypothesis(key)} · {metric(value)}</li>)}</ul>
-        <div className="ws-inline">
-          <a className="ws-link" href={`${workspace}/datasets/${result.datasets.intervention}?${interventionContext}`}>Intervention measurements ↗</a>
-          <button onClick={() => downloadFile(`${selectedRun.scenarioId}-evidence.json`, JSON.stringify(report, null, 2))}>Export evidence JSON</button>
-        </div>
-      </details>
-    </section>}
-    {runs.length > 0 && <section className="ws-panel"><h2>Saved runs</h2><ul className="ws-plant-runs">
-      {runs.map(item => <li key={item.id}><a className="ws-link" aria-current={item.id === runId ? "page" : undefined}
-        href={`#/${route}/${item.id}`}>{item.title}</a><span>{stateLabel[item.status]} · {new Date(item.updatedAt).toLocaleString("en")}</span></li>)}
-    </ul></section>}
-  </>;
+        {!!runs.length && <section>
+          <div className="plant-heading"><h2>Saved runs</h2><span>{runs.length}</span></div>
+          <ul className="plant-runs">{runs.map(item => <li key={item.id}>
+            <a aria-current={item.id === runId ? "page" : undefined} href={`#/${route}/${item.id}`}>
+              <strong>{item.title}</strong>
+              <span>{stateLabel[item.status]} · {new Date(item.updatedAt).toLocaleString("en")}</span>
+            </a>
+          </li>)}</ul>
+        </section>}
+      </aside>
+    </div>
+  </section>;
 }

@@ -41,12 +41,14 @@ function modeDefinition(id: string, dataset: Dataset, band?: [number, number]): 
 }
 
 function initialConfig(datasets: Dataset[]): RegimeConfig {
-  const [first, second] = datasets;
+  const [first, ...others] = datasets;
+  const second = others.find(dataset => first.metadata.columns.some(column =>
+    dataset.metadata.columns.some(candidate => candidate.name === column.name && (candidate.unit ?? "") === (column.unit ?? ""))));
   const modes = second
     ? [modeDefinition("mode-1", first), modeDefinition("mode-2", second)]
     : [modeDefinition("mode-1", first, [0, .39]), modeDefinition("mode-2", first, [.4, .79])];
   return {
-    name: "",
+    name: `${first.name.slice(0, 145)} · regimes`,
     signals: [],
     modes,
     detector: defaultDetector,
@@ -150,12 +152,11 @@ function ModeFields({ mode, position, datasets, detector, onChange, onRemove }: 
       {onRemove && <button type="button" className="ws-outlined" onClick={onRemove}>Remove mode</button>}
     </div>
     {(["fit", "calibration"] as const).map(role => <div className="regime-mode-partition" key={role}>
-      <h3>{tr(role === "fit" ? "Normal fit partitions" : "Normal calibration partitions")}</h3>
       {mode[role].map((ref, i) => <div className="regime-reference-row" key={i}>
         <RegimeReferenceFields role={role} datasets={datasets} value={ref} onChange={value => onChange({ ...mode, [role]: mode[role].map((item, j) => i === j ? value : item) })} />
         {mode[role].length > 1 && <button type="button" className="ws-outlined" onClick={() => onChange({ ...mode, [role]: mode[role].filter((_, j) => i !== j) })}>Remove partition</button>}
       </div>)}
-      <button type="button" className="ws-outlined" disabled={mode[role].length >= 16} onClick={() => onChange({ ...mode, [role]: [...mode[role], { datasetId: "", range: [NaN, NaN] }] })}>{tr(role === "fit" ? "Add fit partition" : "Add calibration partition")}</button>
+      <button type="button" className="ws-link" disabled={mode[role].length >= 16} onClick={() => onChange({ ...mode, [role]: [...mode[role], { datasetId: "", range: [NaN, NaN] }] })}>{tr(role === "fit" ? "Add fit partition" : "Add calibration partition")}</button>
     </div>)}
     <label className="regime-check"><input type="checkbox" checked={Boolean(mode.detector)} onChange={e => onChange({ ...mode, detector: e.target.checked ? detector : undefined })} />Override detector for this mode</label>
     {mode.detector && <DetectorFields detector={{ ...detector, ...mode.detector }} onChange={value => onChange({ ...mode, detector: value })} />}
@@ -217,22 +218,23 @@ function RegimeForm({ datasets, initial, busy, onFit }: {
   }
   const filtered = common.filter(column => `${column.name} ${column.displayName ?? ""}`.toLowerCase().includes(filter.trim().toLowerCase()));
   return <form className="ws-panel regime-setup" onSubmit={submit}>
-    <h2>Fit an operating-regime model</h2>
-    <p>Assign healthy source windows to each mode. Fit and calibration windows must be disjoint, including their endpoints.{" "}Each mode needs 30 complete fit and 30 complete calibration samples.</p>
-    <label className="regime-model-name">Model name<input required maxLength={160} value={config.name} placeholder={"e.g. Reactor load regimes"} onChange={e => setConfig({ ...config, name: e.target.value })} /></label>
+    <div className="regime-heading">
+      <label className="regime-model-name">Model name<input required maxLength={160} value={config.name} placeholder={"e.g. Reactor load regimes"} onChange={e => setConfig({ ...config, name: e.target.value })} /></label>
+      <button type="button" className="ws-outlined" onClick={addMode} disabled={config.modes.length >= 24}>Add operating mode</button>
+    </div>
+    <p className="ws-muted">Choose healthy windows with at least 30 complete samples each. Fit and calibration windows must have separate endpoints and no overlap.</p>
     <div className="regime-modes">
       {config.modes.map((mode, i) => <ModeFields key={mode.id} mode={mode} position={i} datasets={datasets} detector={config.detector}
         onChange={next => setModes(config.modes.map((item, j) => i === j ? next : item))}
         onRemove={config.modes.length > 2 ? () => setModes(config.modes.filter((_, j) => i !== j)) : undefined} />)}
     </div>
-    <button type="button" className="ws-outlined" onClick={addMode} disabled={config.modes.length >= 24}>Add operating mode</button>
     {overlap ? <p className="ws-notice" role="status">Normal partitions overlap on at least one dataset. Adjust their start and end times.</p>
       : outOfOrder && <p className="ws-notice" role="status">Fit must precede calibration within a mode on the same dataset.</p>}
     <fieldset className="regime-channels">
       <legend>Recognition and monitoring signals</legend>
       <p>Choose operating context for recognition, such as load or setpoint. Include additional measurements for fault monitoring.</p>
       {common.length ? <>
-        <label className="regime-filter">Filter signals<input value={filter} onChange={e => setFilter(e.target.value)} /></label>
+        <input className="regime-filter" type="search" aria-label="Filter signals" placeholder="Filter signals" value={filter} onChange={e => setFilter(e.target.value)} />
         <div className="regime-signal-grid">
           <span>Signal</span><span>Recognize</span><span>Monitor</span>
           {filtered.map(column => {
@@ -253,8 +255,8 @@ function RegimeForm({ datasets, initial, busy, onFit }: {
       </> : <p className="ws-notice">The selected sources have no shared signal names and units.</p>}
       {signals.length > 128 && <p className="ws-notice">Select up to 128 monitoring signals.</p>}
     </fieldset>
-    <fieldset className="regime-settings">
-      <legend>Baseline detector and sequential decision settings</legend>
+    <details className="regime-settings">
+      <summary>{detectorName(config.detector.algorithm)} · Detector and recognition settings</summary>
       <DetectorFields detector={config.detector} onChange={detector => setConfig({ ...config, detector })} />
       <div className="regime-form-grid">
         <label>Single-mode baseline<select value={config.recognition.referenceMode} onChange={e => recognition({ referenceMode: e.target.value })}>
@@ -269,7 +271,7 @@ function RegimeForm({ datasets, initial, busy, onFit }: {
         <NumberField label={"Minimum discriminant margin"} value={config.recognition.minMargin} min={0} onChange={minMargin => recognition({ minMargin })} />
         <label>Acquisition gap override (s)<input type="number" step="any" min={.000001} placeholder={"Automatic from fit timestamps"} value={config.gapThreshold ?? ""} onChange={e => setConfig({ ...config, gapThreshold: e.target.value === "" ? null : e.target.valueAsNumber })} /></label>
       </div></details>
-    </fieldset>
+    </details>
     <button className="ws-primary" disabled={busy || !complete}>{tr(busy ? "Fitting model…" : "Fit and save model")}</button>
   </form>;
 }

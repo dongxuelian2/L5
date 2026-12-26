@@ -20,5 +20,7 @@ export type BenchmarkCell = { runId: string; faultNumber: number; algorithm: str
 export type ExperimentComparisonData = { benchmark?: { cells: BenchmarkCell[]; rules: string }; experiment: Experiment; tasks: ExperimentTask[]; analyses: ComparedAnalysis[]; rules: Record<string, string>; groups: { axisId: string; taskIds: string[]; matchingWindows: boolean; matchingCoverage: boolean; matchingInputs: boolean; matchingLabelSets: boolean; segments: ComparisonSegment[]; agreement: { left: string; right: string; jointSamples: number; agreement: number | null; alarmJaccard: number | null }[] }[] };
 export function taskParameters(task: ExperimentTask) {
   const { training: _training, signalMapping: _mapping, labelSetId: _labels, datasetId: _dataset, signals: _signals, baselineRange: _baseline, analysisRange: _analysis, requiredSignals: _required, observationPolicy: _policy, fitFraction: _fit, minCoverage: _coverage, ...parameters } = task.config as typeof task.config & { labelSetId?: string };
-  return Object.entries(parameters).filter(([key]) => key !== "algorithm").map(([key, value]) => `${key}=${value}`).join(" · ");
+  return Object.entries(parameters)
+    .filter(([key, value]) => key !== "algorithm" && typeof value !== "object")
+    .map(([key, value]) => `${key}=${value}`).join(" · ");
 }

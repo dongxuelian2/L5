@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { t as tr } from "../../lib/text";
 import { errorMessage } from "../../lib/text";
 import { api, go, message, withPlantRun } from "../api";
+import { SignalPlots } from "../Charts";
 import { ConstraintEditor, ForecastEditor, newConstraint, toConstraintDefinition, toConstraintDraft, toForecastDraft, toForecastOptions, type ConstraintDraft } from "./SafetyEditors";
 import { SafetyResults } from "./SafetyResults";
 import { dateLabel, timeLabel, type CatalogSignal, type Dataset, type Incident, type IncidentSummary } from "../types";
@@ -179,11 +180,10 @@ export function SafetyWorkspace({ workspaceId, datasets, initialDatasetId, asses
   }
 
   const assessment = result?.assessment;
+  const selectedTerms = new Set(drafts.flatMap(draft => draft.terms.map(term => term.signalId)));
+  const channels = signals.filter(item => selectedTerms.has(item.id)).slice(0, 3).map(item => item.name);
   return <div className="safety-workspace">
-    <header className="ws-page-title"><div><h1>Process safety &amp; predictive risk</h1>
-      <p>Evaluate engineering limits against measured trajectories and project when a coupled-tank process may cross them.</p></div></header>
-    <section className="ws-panel safety-source" aria-labelledby="safety-source-title">
-      <h2 id="safety-source-title">Source and saved assessments</h2>
+    <section className="safety-source" aria-label="Source and saved assessments">
       <div className="ws-form-grid safety-fields">
         <label>Dataset<select aria-label="Dataset" value={datasetId} disabled={busy || opening} onChange={event => changeDataset(event.target.value)}>
           <option value="">Choose a dataset</option>
@@ -205,11 +205,13 @@ export function SafetyWorkspace({ workspaceId, datasets, initialDatasetId, asses
       {!dataset && !loading && <p className="ws-notice"><a className="ws-link" href={`#/workspaces/${workspaceId}/datasets`}>Import a Dataset</a> · <a className="ws-link" href={`#/workspaces/${workspaceId}/models`}>Generate process data ↗</a></p>}
       {(loading || opening) && <p role="status">{tr(opening ? "Opening saved assessment…" : "Loading safety workspace…")}</p>}
     </section>
-    {dataset && !opening && <>
-      <section className="ws-panel safety-editor" aria-labelledby="safety-editor-title">
-        <div className="ws-section-heading"><div><h2 id="safety-editor-title">Operating constraints</h2>
-          <p>Choose signals from this Dataset so their observations share a clock.</p></div>
-          <a className="ws-link" href={`#/workspaces/${workspaceId}/signals`}>Signal catalog ↗</a></div>
+    {error && <p className="ws-error" role="alert">{errorMessage(error)}</p>}
+    {notice && <p className="ws-notice" role="status">{tr(notice)}</p>}
+    {dataset && !opening && <details open={!assessment} className="safety-settings"><summary>{assessment ? "Edit limits and evaluate again" : "Limit settings"}</summary>
+      <div className="safety-setup">
+      <section className="safety-editor" aria-labelledby="safety-editor-title">
+        <div className="ws-section-heading"><h2 id="safety-editor-title">Operating constraints</h2>
+          <a className="ws-link" href={`#/workspaces/${workspaceId}/signals?dataset=${datasetId}`}>Signal catalog ↗</a></div>
         <form ref={constraintForm} onSubmit={saveConfiguration}>
           <fieldset className="safety-form-shell" disabled={busy || loading}>
             <div className="ws-form-grid safety-fields">
@@ -221,7 +223,7 @@ export function SafetyWorkspace({ workspaceId, datasets, initialDatasetId, asses
             </div>
             {selection && <div className="safety-actions"><p className="ws-muted">{tr("Editing revision {0}", { 0: selection.revision })}</p>
               {currentConfiguration && currentConfiguration.revision !== selection.revision && <button type="button" className="ws-outlined" onClick={() => chooseConfiguration(currentConfiguration.id)}>Load latest revision</button>}</div>}
-            {drafts.map((draft, index) => <ConstraintEditor key={draft.id} draft={draft} index={index} signals={signals}
+            {drafts.map((draft, index) => <ConstraintEditor workspaceId={workspaceId} key={draft.id} draft={draft} index={index} signals={signals}
               onChange={next => setDrafts(previous => previous.map(item => item.id === next.id ? next : item))}
               onRemove={() => setDrafts(previous => previous.filter(item => item.id !== draft.id))} />)}
             {!drafts.length && <p className="ws-muted">Add a constraint to evaluate process measurements.</p>}
@@ -233,21 +235,26 @@ export function SafetyWorkspace({ workspaceId, datasets, initialDatasetId, asses
           </fieldset>
         </form>
       </section>
-      <section className="ws-panel safety-editor" aria-labelledby="safety-assessment-title">
-        <h2 id="safety-assessment-title">Evaluate and save</h2>
+      <aside className="ws-inspector safety-editor" aria-labelledby="safety-assessment-title">
+        <h2 id="safety-assessment-title">Assess limits</h2>
         <form onSubmit={evaluate}><fieldset className="safety-form-shell" disabled={busy || loading}>
           <label>Assessment name<input value={assessmentName} maxLength={160} placeholder={configurationName || dataset.name} onChange={event => setAssessmentName(event.target.value)} /></label>
-          {supportedForecast ? <ForecastEditor draft={forecast} dataset={dataset} onChange={setForecast} /> : <p className="ws-notice">History can be evaluated for this Dataset. Physics-based forecasting is available for coupled-tank simulations.</p>}
           <div className="safety-actions safety-editor-actions">
             <button type="submit" className="ws-outlined" disabled={!ready}>Evaluate limits</button>
             <button type="submit" className="ws-primary" value="save" disabled={!ready}>Evaluate and save assessment</button>
           </div>
+          {supportedForecast ? <ForecastEditor draft={forecast} dataset={dataset} onChange={setForecast} /> :
+            <p className="ws-muted">This assessment uses recorded measurements. Coupled-tank simulations also support forecasts.</p>}
         </fieldset></form>
         {busy && <p role="status">Working on safety assessment…</p>}
-      </section>
-    </>}
-    {error && <p className="ws-error" role="alert">{errorMessage(error)}</p>}
-    {notice && <p className="ws-notice" role="status">{tr(notice)}</p>}
+        {!!signals.length && !assessment && <>
+          <h3>Source measurements</h3>
+          <SignalPlots dataset={dataset} signals={channels.length ? channels : [signals[0].name]} />
+          {selectedTerms.size > 3 && <p className="ws-muted">Showing three of {selectedTerms.size} source signals.</p>}
+        </>}
+      </aside>
+      </div>
+    </details>}
     {incident && <p className="ws-notice" role="status">Evidence attached to Incident. <a className="ws-link" href={`#/workspaces/${workspaceId}/incidents/${incident.id}`}>{incident.title} ↗</a></p>}
     {assessment && !opening && (!assessmentId || !assessment.id || assessment.id === assessmentId) && <div ref={results} className="safety-results-anchor">
       <SafetyResults key={assessment.id || assessment.createdAt} assessment={assessment} axis={assessment.source.time}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { t } from "../../lib/text";
 import { downloadFile } from "../../lib/download";
 import { api, go, message } from "../api";
-import { Plot } from "../Charts";
+import { Plot, Timeline } from "../Charts";
 import type { Dataset, TimeAxis } from "../types";
 import "./experimentDesign.css";
 
@@ -241,8 +241,8 @@ function Results({ record, catalog, workspaceId, onPublished }: {
   const selectionFeasible = pick.inputFeasible && report.feasible;
   const axis: TimeAxis = { kind: "numeric", column: "time", origin: null, start: 0, end: config.duration };
   const paramNames = config.parameters.map(p => t(catalog.parameters[p].label));
-  const colors = ["#8cbfe8", "#e2bc75"];
-  const switches = pick.schedule.flatMap((s, i) => [s.start, pick.schedule[i+1]?.start ?? config.duration]);
+  const colors = ["#00877d", "#b3540e"];
+  const switches = [...pick.schedule.map(s => s.start), config.duration];
   const file = `${pick.id}-${scenario}`;
   const resetPublish = () => { setError(""); setPublished(null); };
 
@@ -303,13 +303,13 @@ function Results({ record, catalog, workspaceId, onPublished }: {
       </div>
       <p className="ws-muted">{Object.entries(report.parameters).map(([key, value]) =>
         `${t(catalog.parameters[key].label)} ${fmt(value)} ${catalog.parameters[key].unit}`).join(" · ")}</p>
-      <div className="oed-plots">
+      <Timeline start={axis.start} end={axis.end} axis={axis} storageKey={`design.${record.id}`}>
         {(["pump", "valve"] as const).map(key => <Plot key={key} axis={axis} times={switches}
-          values={pick.schedule.flatMap(s => [s[key], s[key]])} title={t(key === "pump" ? "Pump command (%)" : "Connection valve opening (fraction)")} />)}
+          stepAfter values={[...pick.schedule.map(s => s[key]), pick.schedule.at(-1)![key]]} title={t(key === "pump" ? "Pump command (%)" : "Connection valve opening (fraction)")} />)}
         {(["level1", "level2"] as const).map((key, i) => <Plot key={key} axis={axis} times={report.times}
           values={report.response[key]} title={`${t(catalog.measurements[key].label)} (m)`}
           threshold={Math.min(config.levelMax[i], config.tankHeight)} thresholdLabel={"Upper limit"} />)}
-      </div>
+      </Timeline>
       <details open>
         <summary>Information and sensitivity</summary>
         <p className="ws-muted">{config.objective === "D" ?
@@ -338,12 +338,14 @@ function Results({ record, catalog, workspaceId, onPublished }: {
         <label>Sensitivity and observation channel<select value={sensor} onChange={e => setSensor(e.target.value)}>
           {Object.keys(config.noise).map(key => <option key={key} value={key}>{t(catalog.measurements[key].label)}</option>)}
         </select></label>
+        <Timeline start={axis.start} end={axis.end} axis={axis} storageKey={`sensitivity.${record.id}`}>
         <Plot axis={axis} times={report.times} values={report.observations[sensor]}
           title={t("Simulated observations ({unit})", { unit: catalog.measurements[sensor].unit })}
           overlays={[{ times: report.times, values: report.response[sensor], title: "Physical response", color: colors[0] }]} />
         {paramNames.map((parameter, i) => <Plot key={parameter} axis={axis} times={report.times}
           values={report.sensitivity.map(row => row[Object.keys(config.noise).indexOf(sensor)][i])}
           title={`${parameter} · ${"Scaled sensitivity"} (${catalog.measurements[sensor].unit})`} color={colors[i % colors.length]} />)}
+        </Timeline>
       </details>
       <details>
         <summary>Constraint margins and hydraulic checks</summary>

@@ -34,7 +34,7 @@ export function toConstraintDefinition(draft: ConstraintDraft): SafetyDefinition
 }
 
 export function newConstraint(signal?: CatalogSignal): ConstraintDraft {
-  return toConstraintDraft({ id: crypto.randomUUID(), name: "", kind: "value", unit: signal?.unit || "", terms: [{ signalId: signal?.id || "" }] });
+  return toConstraintDraft({ id: crypto.randomUUID(), name: (signal?.displayName || signal?.name || "").slice(0, 160), kind: "value", unit: signal?.unit || "", terms: [{ signalId: signal?.id || "" }] });
 }
 
 function defaultUnit(kind: SafetyKind, unit?: string) {
@@ -50,10 +50,12 @@ export function NumericField({ label, value, onChange, min, max, integer, requir
     placeholder={placeholder} onChange={event => onChange(event.target.value)} /></label>;
 }
 
-export function ConstraintEditor({ draft, index, signals, onChange, onRemove }: {
+export function ConstraintEditor({ workspaceId, draft, index, signals, onChange, onRemove }: {
+  workspaceId: string;
   draft: ConstraintDraft; index: number; signals: CatalogSignal[]; onChange: (next: ConstraintDraft) => void; onRemove: () => void;
 }) {
   const primary = signals.find(signal => signal.id === draft.terms[0]?.signalId);
+  const unlabeled = signals.find(signal => !signal.unit?.trim() && draft.terms.some(term => term.signalId === signal.id));
   const alternative = signals.find(signal => !draft.terms.some(term => term.signalId === signal.id));
   function changeKind(kind: SafetyKind) {
     const terms = kind === "relationship"
@@ -64,7 +66,9 @@ export function ConstraintEditor({ draft, index, signals, onChange, onRemove }: 
   function changeTerm(index: number, term: ConstraintDraft["terms"][number]) {
     const terms = draft.terms.map((previous, position) => position === index ? term : previous);
     const autoUnit = index === 0 && draft.unit === defaultUnit(draft.kind, primary?.unit);
-    onChange({ ...draft, terms, unit: autoUnit ? defaultUnit(draft.kind, signals.find(signal => signal.id === term.signalId)?.unit) : draft.unit });
+    const next = signals.find(s => s.id === term.signalId);
+    const autoName = index === 0 && (!draft.name || draft.name === (primary?.displayName || primary?.name)?.slice(0, 160));
+    onChange({ ...draft, terms, name: autoName ? (next?.displayName || next?.name || "").slice(0, 160) : draft.name, unit: autoUnit ? defaultUnit(draft.kind, signals.find(signal => signal.id === term.signalId)?.unit) : draft.unit });
   }
   return <fieldset className="safety-limit-editor">
     <legend>{tr("Constraint {0}", { 0: index + 1 })}</legend>
@@ -77,6 +81,10 @@ export function ConstraintEditor({ draft, index, signals, onChange, onRemove }: 
         placeholder={"Use the Signal Catalog unit"} /></label>
       <label>Equipment (optional)<input value={draft.equipment || ""} maxLength={160} onChange={event => onChange({ ...draft, equipment: event.target.value })} /></label>
     </div>
+    {unlabeled && <p className="ws-muted">
+      {unlabeled.displayName || unlabeled.name} has no physical unit. {draft.kind === "value" ? "Leave the unit blank for raw values." : draft.kind === "rate" ? "Use 1/s for a raw rate." : ""}
+      {" "}For conversion or relationships, <a className="ws-link" href={`#/workspaces/${workspaceId}/signals?dataset=${unlabeled.datasetId}`}>assign units in the signal catalog</a>.
+    </p>}
     {draft.terms.map((term, termIndex) => <div className="safety-term" key={termIndex}>
       <label>{draft.kind === "relationship" ? tr("Signal term {0}", { 0: termIndex + 1 }) : "Signal"}<select required value={term.signalId}
         onChange={event => changeTerm(termIndex, { ...term, signalId: event.target.value })}>

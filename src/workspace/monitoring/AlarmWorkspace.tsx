@@ -47,8 +47,8 @@ export function AlarmWorkspace({ workspaceId, datasets, jobs, sessionId }: {
     context.current++;
     setError("");
     setBusy(false);
+    if (!sessionId) { setLoading(false); return () => { context.current++; }; }
     setSetup(null);
-    if (!sessionId) { setLoading(false); return; }
     const controller = new AbortController();
     setLoading(true);
     api<AlarmSession>(sessionPath(sessionId), undefined, "GET", controller.signal)
@@ -97,7 +97,7 @@ export function AlarmWorkspace({ workspaceId, datasets, jobs, sessionId }: {
     if (session) await mutate(`${sessionPath(session.id)}/events/${eventId}/actions`, action);
   }
   return <div className="alarm-workspace notranslate" translate="no">
-    <header className="ws-page-title"><div><h1>Alarm workspace<span className="ws-accent">.</span></h1>
+    <header className="ws-page-title"><div><h1>Alarm workspace</h1>
       <p>Review related detector alarms, track operator actions and carry the evidence into an incident.</p></div>
       {!setup && <button className="ws-primary" onClick={() => setSetup({ basedOn: null })}>New alarm session</button>}
     </header>

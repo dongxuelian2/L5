@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { t as tr } from "../../lib/text";
-import { Plot } from "../Charts";
+import { Plot, Timeline } from "../Charts";
 import { objectives, profiles, type Analysis, type Cancellation, type Evaluation, type Evidence, type Sensor, type Spectrum, type Subset, type TrajectoryRequest } from "./sensorPlacementTypes";
 
-const palette = ["#9da8a2", "#a3e085", "#77c9ff", "#efb67a", "#d7a9ff", "#ff998b", "#6bdccc"];
+const palette = ["#586779", "#0865ce", "#00877d", "#b3540e", "#8452c8", "#c03f37", "#22754c"];
 const fault = (id: string) => tr("sensor-fault-" + id);
 const conditionLabel = (id: string) => tr("sensor-condition-" + id);
 const fmt = (value: number | null) => value == null ? "—" : value.toLocaleString("en", { maximumSignificantDigits: 4 });
@@ -21,22 +21,24 @@ function Distance({ value, weak }: { value: number; weak: number }) {
   </span>;
 }
 
-function Traces({ times, series, names, sensors, selected, onset }: {
+function Traces({ times, series, names, sensors, selected, onset, scope }: { scope: string;
   times: number[]; series: number[][][]; names: string[]; sensors: Sensor[]; selected: string[]; onset: number;
 }) {
-  const [cursor, setCursor] = useState<number>();
+
   const axis = { kind: "numeric" as const, column: null, origin: null, start: times[0], end: times.at(-1)! };
   return <>
     <div className="sensor-legend">{names.map((id, i) => <span key={id}><i style={{ backgroundColor: palette[i] }} />{fault(id)}</span>)}</div>
+    <Timeline axis={axis} start={axis.start} end={axis.end} storageKey={`sensors.${scope}`}>
     {selected.map(key => {
       const i = sensors.findIndex(sensor => sensor.key === key);
       const sensor = sensors[i];
       return <Plot key={key} times={times} axis={axis} title={tr(sensor.label) + " · " + sensor.unit}
-        values={series[0].map(row => row[i])} color={palette[0]} selectedTime={cursor}
-        onHoverTime={setCursor} onSelectTime={setCursor} markers={[{ time: onset, label: "Fault onset" }]}
+        values={series[0].map(row => row[i])} color={palette[0]}
+        markers={[{ time: onset, label: "Fault onset" }]}
         overlays={series.slice(1).map((rows, j) => ({ times, values: rows.map(row => row[i]),
           title: fault(names[j+1]), color: palette[j+1] }))} />;
     })}
+    </Timeline>
   </>;
 }
 
@@ -70,7 +72,7 @@ function Matrix({ evidence, names, weak }: { evidence: Evidence; names: string[]
   return <Table headers={["Hypothesis", ...names.map(fault)]}>
     {evidence.distances.map((row, i) => <tr key={names[i]}>
       <th scope="row">{fault(names[i])}</th>
-      {row.map((value, j) => <td key={names[j]} style={{ backgroundColor: i === j ? undefined : "rgba(136,198,118," + (.05 + .23*value/max) + ")" }}>
+      {row.map((value, j) => <td key={names[j]} style={{ backgroundColor: i === j ? undefined : "rgba(8,101,206," + (.05 + .23*value/max) + ")" }}>
         {i === j ? "—" : <Distance value={value} weak={weak} />}
       </td>)}
     </tr>)}
@@ -89,7 +91,7 @@ function Sensitivity({ evidence, parameters, sensors, subset, stability }: {
       "Maximum step-halving difference"]}>
       {parameters.map((key, i) => <tr key={key}><th scope="row">{fault(key)}</th>
         {evidence.sensitivityNorms[i].map((v, j) => <td key={subset.sensors[j]}
-          style={{ backgroundColor: "rgba(136,198,118," + (.05 + .35*v/max) + ")" }}>{fmt(v)}</td>)}
+          style={{ backgroundColor: "rgba(8,101,206," + (.05 + .35*v/max) + ")" }}>{fmt(v)}</td>)}
         <td>{pct(Math.max(...subset.sensors.map(k => stability[i].relativeL2[sensors.findIndex(s => s.key === k)])))}</td>
       </tr>)}
     </Table>
@@ -108,7 +110,7 @@ function SingularValues({ title, singular, columns }: { title: string; singular:
   </>;
 }
 
-function CancellationResults({ study, sensors, weak, label }: {
+function CancellationResults({ study, sensors, weak, label, runId }: { runId: string;
   study: Cancellation; sensors: Sensor[]; weak: number; label: (keys: string[]) => string;
 }) {
   const [id, setId] = useState(study.cases[0].id);
@@ -131,7 +133,7 @@ function CancellationResults({ study, sensors, weak, label }: {
       </tr>)}
     </Table>
     <h3>Cancellation trajectories</h3>
-    <Traces key={id} times={study.times} series={scenario.templates} names={study.hypotheses} sensors={sensors} selected={["level1", "level2"]} onset={2} />
+    <Traces scope={`cancellation.${runId}`} times={study.times} series={scenario.templates} names={study.hypotheses} sensors={sensors} selected={["level1", "level2"]} onset={2} />
   </section>;
 }
 
@@ -176,7 +178,7 @@ function EvaluationResults({ evaluation, names, label }: {
   </section>;
 }
 
-export function SensorPlacementResults({ analysis, publish, busy }: {
+export function SensorPlacementResults({ analysis, publish, busy, runId }: { runId: string;
   analysis: Analysis; publish: (request: TrajectoryRequest) => void; busy: boolean;
 }) {
   const { config, conditions, sensors, hypotheses, winners, weakDistance } = analysis;
@@ -207,7 +209,7 @@ export function SensorPlacementResults({ analysis, publish, busy }: {
       <p className="ws-muted">Optimization objective · {tr("sensor-objective-" + objective)} · {sorted.length} Feasible subsets · {fmt(analysis.runtimeMs)} ms</p>
       <SubsetChart rows={sorted} label={label} selected={selected} onSelect={row => setSelection(row.sensors.join())} />
       <div className="sensor-legend">
-        {([['#efb67a', 'Selected layout'], ['#a3e085', 'Pareto frontier'], ['#78877c', 'Other feasible layouts']] as const).map(([color, key]) =>
+        {([['#b3540e', 'Selected layout'], ['#0865ce', 'Pareto frontier'], ['#586779', 'Other feasible layouts']] as const).map(([color, key]) =>
           <span key={key}><i style={{ backgroundColor: color }} />{tr(key)}</span>)}
       </div>
       <div className="sensor-fields"><label>Show configurations<select value={scope} onChange={e => setScope(e.target.value)}>
@@ -247,7 +249,7 @@ export function SensorPlacementResults({ analysis, publish, busy }: {
         <option value="clean">Simulated measurement</option><option value="delta">Change from healthy</option>
         {conditionIndex === 0 && analysis.evaluation.cohorts.map(c => <option key={c.id} value={c.id}>{conditionLabel(c.id)}</option>)}
       </select></label></div>
-      <Traces key={condition + mode} times={times} series={series} names={hypotheses} sensors={sensors}
+      <Traces scope={runId} times={times} series={series} names={hypotheses} sensors={sensors}
         selected={selected.sensors} onset={Number(cohort?.model.start ?? config.onset)} />
       <div className="sensor-fields">
         <label>Trajectory to publish<select value={hypothesis} onChange={e => setHypothesis(e.target.value)}>
@@ -257,7 +259,7 @@ export function SensorPlacementResults({ analysis, publish, busy }: {
           publish({ condition, hypothesis, sensors: selected.sensors, cohort: cohort?.id })}>Publish trajectory to Signal Explorer</button>
       </div>
     </section>
-    <CancellationResults study={analysis.cancellation} sensors={sensors} weak={weakDistance} label={label} />
+    <CancellationResults runId={runId} study={analysis.cancellation} sensors={sensors} weak={weakDistance} label={label} />
     <EvaluationResults evaluation={analysis.evaluation} names={hypotheses} label={label} />
   </div>;
 }

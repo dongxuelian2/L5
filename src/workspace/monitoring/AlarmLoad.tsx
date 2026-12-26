@@ -24,8 +24,8 @@ export function AlarmLoad({ axis, flood, datasetNames }: { axis: IncidentAxis; f
     <p className="ws-muted">{tr("Fixed windows start at {0}. Arrivals use event starts. Hourly rates normalize counts by the full window length. Acknowledgement delay starts at session creation.", { 0: alarmTime(axis, flood.anchor) })}</p>
     {last && <><div className="alarm-legend"><span>Source alarm arrivals</span><span>Correlated group arrivals</span></div>
       <Plot times={times} values={[...flood.bins.map(bin => bin.arrivals), last.arrivals]} title={"Arrivals per window"} axis={incidentAxis(axis)}
-        timeDomain={[flood.anchor, last.end]} color="#e9927d" stepAfter
-        overlays={[{ times, values: groupArrivals, title: "Correlated group arrivals", color: "#b5ed9a" }]} />
+        timeDomain={[flood.anchor, last.end]} color="#c03f37" stepAfter
+        overlays={[{ times, values: groupArrivals, title: "Correlated group arrivals", color: "#0865ce" }]} />
     </>}
     {times.length > 0 && <details onToggle={e => setShowWindows(e.currentTarget.open)}>
       <summary>Window counts</summary>

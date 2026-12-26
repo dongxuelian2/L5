@@ -3,7 +3,7 @@ import { t as tr } from "../../lib/text";
 import { errorMessage } from "../../lib/text";
 import { downloadFile } from "../../lib/download";
 import { api, message } from "../api";
-import { Plot } from "../Charts";
+import { Plot, Timeline, SignalPlots } from "../Charts";
 import { namedSignal, number, signalLabel, timeLabel, type Dataset, type Incident, type Interval } from "../types";
 import "./replay.css";
 
@@ -35,8 +35,8 @@ const decisions = { normal: "Normal", alarm: "Alarm active", abstain: "Insuffici
 const alarmStatuses = { active: "Active", recovered: "Recovered", interrupted: "Interrupted" };
 const reading = (value: number | null | undefined) => value == null ? "—" : number(value);
 
-export function ReplayWorkspace({ workspaceId, datasets, initialDatasetId }: {
-  workspaceId: string; datasets: Dataset[]; initialDatasetId?: string;
+export function ReplayWorkspace({ workspaceId, datasets, initialDatasetId, initialSignals, initialRange }: {
+  workspaceId: string; datasets: Dataset[]; initialDatasetId?: string; initialSignals?: string[]; initialRange?: [number, number];
 }) {
   const available = datasets.filter(dataset => !dataset.metadata.transformation);
   const [source, setSource] = useState(initialDatasetId || "");
@@ -44,11 +44,7 @@ export function ReplayWorkspace({ workspaceId, datasets, initialDatasetId }: {
   const dataset = available.find(item => item.id === source) || available[0];
   const path = `/workspaces/${workspaceId}/replays`;
   return <>
-    <header className="ws-page-title"><div>
-      <div className="ws-kicker">12 / PROCESS MONITORING</div>
-      <h1>Process Replay &amp; Monitoring<span className="ws-accent">.</span></h1>
-      <p>Replay process observations on their original clock, monitor deviations and investigate alarms as they appear.</p>
-    </div>{session && <button type="button" onClick={() => setSession(null)}>Configure new replay</button>}</header>
+    {session && <button type="button" onClick={() => setSession(null)}>Configure new replay</button>}
     {!dataset ? <section className="ws-panel">
       <h2>Add a replay source</h2>
       <p>Import an original dataset or save a process simulation as a Dataset to begin.</p>
@@ -62,26 +58,34 @@ export function ReplayWorkspace({ workspaceId, datasets, initialDatasetId }: {
           {available.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
       </label>
-      <ReplaySetup key={dataset.id} dataset={dataset} path={path} onReady={ready => { setSource(ready.config.datasetId); setSession(ready); }} />
+      <ReplaySetup key={dataset.id} dataset={dataset} path={path}
+        selected={initialDatasetId === dataset.id ? initialSignals : undefined}
+        range={initialDatasetId === dataset.id ? initialRange : undefined} onReady={ready => { setSource(ready.config.datasetId); setSession(ready); }} />
     </>}
   </>;
 }
 
-function ReplaySetup({ dataset, path, onReady }: { dataset: Dataset; path: string; onReady: (session: Session) => void }) {
+function ReplaySetup({ dataset, path, onReady, selected, range }: { dataset: Dataset; selected?: string[]; range?: [number, number]; path: string; onReady: (session: Session) => void }) {
   const { time, columns, suggestedRanges } = dataset.metadata;
-  const [signals, setSignals] = useState(columns.slice(0, 3).map(column => column.name));
+  const [signals, setSignals] = useState(() => {
+    const chosen = columns.filter(column => selected?.includes(column.name));
+    return (chosen.length ? chosen.slice(0, 12) : columns.slice(0, 3)).map(column => column.name);
+  });
   const [algorithm, setAlgorithm] = useState<Detector>("robust-maxz");
   const [parameterValue, setParameterValue] = useState<number>();
   const [alpha, setAlpha] = useState(.01);
   const [persistence, setPersistence] = useState(3);
-  const [baseline, setBaseline] = useState<number[]>(suggestedRanges?.baselineRange || [time.start, time.start]);
-  const [replay, setReplay] = useState<number[]>([suggestedRanges?.analysisRange[0] ?? time.start, time.end]);
+  const [baseline, setBaseline] = useState<number[]>(() => {
+    const normal = suggestedRanges?.baselineRange || [time.start, time.start];
+    return range ? [normal[0], Math.max(normal[0], Math.min(normal[1], range[0] - (time.typicalInterval ?? 1)))] : normal;
+  });
+  const [replay, setReplay] = useState<number[]>(range ?? [suggestedRanges?.analysisRange[0] ?? time.start, time.end]);
   const [confirmed, setConfirmed] = useState(false);
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const request = useRef<AbortController | null>(null);
-  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => { setBusy(false); return () => request.current?.abort(); }, []);
   const parameter = algorithm === "robust-maxz" ? undefined : parameters[algorithm];
   async function prepare(event: FormEvent) {
     event.preventDefault();
@@ -101,7 +105,13 @@ function ReplaySetup({ dataset, path, onReady }: { dataset: Dataset; path: strin
     }
   }
   return <form className="ws-panel replay-setup" onSubmit={prepare}>
-    <h2>Configure monitoring</h2>
+    <div className="ws-split">
+    <div>
+      <SignalPlots dataset={dataset} signals={signals.slice(0, 4)} timeBands={[
+        { start: baseline[0], end: baseline[1], label: "Normal training", color: "#00877d" },
+        { start: replay[0], end: replay[1], label: "Replay", color: "#3883db" },
+      ]}/>
+      {signals.length > 4 && <p className="ws-muted">Previewing four of {signals.length} monitored signals.</p>}
     <p className="ws-muted">Choose a known normal period before replay. L5 fits on its first 70% and calibrates on the rest, with at least 30 observations in each partition.</p>
     <div className="replay-range-note">{timeLabel(time, time.start)} → {timeLabel(time, time.end)} · Enter window boundaries in dataset seconds.</div>
     <div className="ws-form-grid">
@@ -117,7 +127,8 @@ function ReplaySetup({ dataset, path, onReady }: { dataset: Dataset; path: strin
           }} />
       </label>)}
     </div>
-    <fieldset className="ws-signal-picker">
+    </div>
+    <aside className="ws-inspector"><fieldset className="ws-signal-picker">
       <legend>Monitored signals <span className="ws-muted">{signals.length} / 12</span></legend>
       <input aria-label={"Filter signals…"} placeholder={"Filter signals…"} value={filter} onChange={event => setFilter(event.target.value)} />
       <div className="ws-signal-list">{columns.filter(column => signalLabel(column).toLowerCase().includes(filter.toLowerCase())).map(column => {
@@ -143,6 +154,7 @@ function ReplaySetup({ dataset, path, onReady }: { dataset: Dataset; path: strin
     <button type="submit" className="ws-primary" disabled={busy || !confirmed || signals.length < (algorithm === "pca-q" ? 2 : 1)}>
       {busy ? "Preparing replay…" : "Prepare replay"}
     </button>
+    </aside></div>
   </form>;
 }
 
@@ -311,7 +323,7 @@ function ReplayDashboard({ dataset, session, path, workspaceId }: {
           <span>{namedSignal(dataset, name)}</span><strong>{reading(frame.series.values[name][last])}</strong>
         </button>)}
       </div>
-      <ReplayPlots series={frame.series} dataset={dataset} signal={shownSignal} threshold={session.threshold} bands={bands} selectedTime={currentTime} />
+      <ReplayPlots storageKey={"replay." + session.id} series={frame.series} dataset={dataset} signal={shownSignal} threshold={session.threshold} bands={bands} selectedTime={currentTime} />
     </section>}
     <section className="ws-panel">
       <div className="replay-heading"><h2>Alarm log</h2><span className="ws-muted">{tr("{0} alarms observed", { 0: frame?.alarmCount ?? 0 })}</span></div>
@@ -335,16 +347,19 @@ function ReplayDashboard({ dataset, session, path, workspaceId }: {
   </>;
 }
 
-function ReplayPlots({ series, dataset, signal, threshold, bands, selectedTime }: {
+function ReplayPlots({ series, dataset, signal, threshold, bands, selectedTime, storageKey }: {
+  storageKey: string;
   series: ObservationSeries; dataset: Dataset; signal: string; threshold: number; bands: AlarmBand[]; selectedTime?: number;
 }) {
   const axis = dataset.metadata.time;
-  return <>
+  if (!series.times.length) return null;
+  return <Timeline start={series.times[0]} end={series.times.at(-1)!} axis={axis}
+    storageKey={storageKey} referenceTime={selectedTime}>
     <Plot times={series.times} values={series.scores} segmentIds={series.scoreSegments} axis={axis} title={"Detector score"}
-      threshold={threshold} intervals={bands} selectedTime={selectedTime} color="#e2bc75" />
+      threshold={threshold} intervals={bands} color="#b3540e" />
     <Plot times={series.times} values={series.values[signal]} segmentIds={series.signalSegments[signal]} axis={axis}
-      title={namedSignal(dataset, signal)} intervals={bands} selectedTime={selectedTime} />
-  </>;
+      title={namedSignal(dataset, signal)} intervals={bands} />
+  </Timeline>;
 }
 
 function AlarmEvidence({ evidence, dataset, threshold, shownSignal, incidentId, workspaceId, busy, onPreserve }: {
@@ -371,6 +386,6 @@ function AlarmEvidence({ evidence, dataset, threshold, shownSignal, incidentId, 
         <td>{reading(series.values[item.signal][peak])}</td><td>{number(item.value)}</td></tr>)}</tbody>
     </table></div>
     <p className="ws-muted">Detector contributions describe statistical deviations. The charts show up to 12 observed rows on either side of the peak.</p>
-    <ReplayPlots series={series} dataset={dataset} signal={alarm.signals[0] || shownSignal} threshold={threshold} bands={[alarm]} selectedTime={alarm.peakTime} />
+    <ReplayPlots storageKey={`evidence.${dataset.id}.${alarm.start}.${alarm.end}`} series={series} dataset={dataset} signal={alarm.signals[0] || shownSignal} threshold={threshold} bands={[alarm]} selectedTime={alarm.peakTime} />
   </section>;
 }
